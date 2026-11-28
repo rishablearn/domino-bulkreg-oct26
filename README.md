@@ -3,6 +3,9 @@
 BulkReg 4.6.0 · run from the **HCL Domino Administrator client on Windows** · Domino 14.x
 **Full step-by-step guide (start here):** `docs/BulkReg_Admin_Guide.html`, same version as the kit (4.4.0). It assumes nothing exists and walks through every click: directory roles, CA/RA, ID Vault, Security Settings, explicit policy, folders, config, bulkreg.nsf, library, agents, signing, then each batch.
 
+## Mail cluster reconciliation (2 DC + 2 DR)
+- **`RUNBOOK-cluster-reconciliation.md`**: which existing agents cover the cluster (09, 04, 13), the review findings, and the step-by-step remediation for each status. New read-only helper **`scripts/windows/BulkReg_ClusterReconcile.ps1`** builds one user x member matrix (DC/DR copies, status, remediation, orphans, coverage, HTML report) from `RECON_<run>_all.csv` (agent 09) and the per-server mail lists. Tested on synthetic data only.
+
 ## What changed in 4.6.0: 12 - Remove Duplicates and 13 - Recover Users
 - **One agent that checks everything against the Domino Directory and the mail servers and repairs it in one run:** removes unregistered duplicates, creates missing mail files, replaces cut-off ones, closes stale batch files that make 02 build nothing, verifies and requests cluster replicas. Mail servers are read from CSV lists (`scripts/linux/bulkreg_list_mailfiles.sh`, `scripts/windows/BulkReg_ListMailFiles.ps1`). Safe to run again after any stop or hang; works the same for users registered by 4.5 or older. Several machines: `PartitionCount`/`PartitionIndex` + a log-database guard. Procedure: **`SOP-recover-failed-users.md`** (HTML: `docs/BulkReg_SOP_Recover_Failed_Users.html`). Library `lotusscript/BulkRegRecover.lss`, agent `lotusscript/Agent13_Recover.lss`. Agents 00-11 unchanged (12 is new in this release too). Upgrade: `DEPLOY-4.6.0.md`. Git helpers: `scripts/mac/sync_to_github.sh`, `scripts/windows/BulkReg_SyncFromGitHub.ps1`. Not compiled or run against Domino.
 
