@@ -100,7 +100,7 @@ footer{color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);padd
   <div class="tools"><button type="button" class="menu">Contents</button><button type="button" id="print">Print / save as PDF</button></div>
 </div></header>
 <div class="wrap">
-<nav class="toc" aria-label="Contents"><input type="search" placeholder="Filter contents" aria-label="Filter contents"><ul><li><a href="#the-five-steps">The five steps</a></li><li><a href="#what-13-does-with-each-user">What 13 does with each user</a></li><li><a href="#two-machines">Two machines</a></li><li><a href="#if-it-is-slow-or-notes-hangs-after-hours-too-many-handles-in-nsd">If it is slow, or Notes hangs after hours (&quot;too many handles&quot; in NSD)</a></li><li><a href="#stop-and-escalate">Stop and escalate</a></li><li><a href="#install-and-roll-back">Install and roll back</a></li><li><a href="#git">Git</a></li><li><a href="#appendix-all-scripts-and-code-click-to-expand-copy">Appendix: all scripts and code (click to expand, copy)</a><ul><li><a href="#listing-script-linux-mail-server">Listing script, Linux mail server</a></li><li><a href="#listing-script-windows-mail-server">Listing script, Windows mail server</a></li><li><a href="#agent-13-paste-into-the-agent-bulkreg13-recover-users">Agent 13 (paste into the agent BulkReg\13 - Recover Users)</a></li><li><a href="#library-bulkregrecover-paste-into-a-new-script-library">Library BulkRegRecover (paste into a new script library)</a></li><li><a href="#handle-watcher-windows">Handle watcher (Windows)</a></li><li><a href="#git-mac-push">Git: Mac push</a></li><li><a href="#git-windows-pull">Git: Windows pull</a></li></ul></li></ul><div class="other">Also: <a href="BulkReg_PostDeploy_Playbook_4.5.0.html">Post-deploy playbook</a> &middot; <a href="BulkReg_Deploy_4.5.0.html">Deployment steps</a> &middot; <a href="BulkReg_Guide_Merge_To_Single_Machine.html">Guide: merge to one machine</a> &middot; <a href="BulkReg_Guide_Reconcile_Duplicates.html">Guide: reconcile and duplicates</a> &middot; <a href="BulkReg_Deploy_4.6.0.html">Deployment steps 4.6.0</a></div></nav>
+<nav class="toc" aria-label="Contents"><input type="search" placeholder="Filter contents" aria-label="Filter contents"><ul><li><a href="#the-five-steps">The five steps</a></li><li><a href="#what-13-does-with-each-user">What 13 does with each user</a></li><li><a href="#two-machines">Two machines</a></li><li><a href="#if-it-is-slow-or-notes-hangs-after-hours-too-many-handles-in-nsd">If it is slow, or Notes hangs after hours (&quot;too many handles&quot; in NSD)</a></li><li><a href="#stop-and-escalate">Stop and escalate</a></li><li><a href="#install-and-roll-back">Install and roll back</a></li><li><a href="#git">Git</a></li><li><a href="#appendix-all-scripts-and-code-click-to-expand-copy">Appendix: all scripts and code (click to expand, copy)</a><ul><li><a href="#listing-script-linux-mail-server">Listing script, Linux mail server</a></li><li><a href="#listing-script-windows-mail-server">Listing script, Windows mail server</a></li><li><a href="#agent-13-paste-into-the-agent-bulkreg13-recover-users">Agent 13 (paste into the agent BulkReg\13 - Recover Users)</a></li><li><a href="#library-bulkregrecover-paste-into-a-new-script-library">Library BulkRegRecover (paste into a new script library)</a></li><li><a href="#handle-watcher-windows">Handle watcher (Windows)</a></li><li><a href="#git-mac-push">Git: Mac push</a></li><li><a href="#git-windows-pull">Git: Windows pull</a></li></ul></li></ul><div class="other">Also: <a href="BulkReg_PostDeploy_Playbook_4.5.0.html">Post-deploy playbook</a> &middot; <a href="BulkReg_Deploy_4.5.0.html">Deployment steps</a> &middot; <a href="BulkReg_Guide_Merge_To_Single_Machine.html">Guide: merge to one machine</a> &middot; <a href="BulkReg_Guide_Reconcile_Duplicates.html">Guide: reconcile and duplicates</a> &middot; <a href="BulkReg_Deploy_4.6.0.html">Deployment steps 4.6.0</a> &middot; <a href="BulkReg_Runbook_Cluster_Reconciliation.html">Runbook: cluster reconciliation</a></div></nav>
 <main>
 
 <p><strong>One rule:</strong> the Domino Directory is the truth. Agent <strong>13 - Recover Users</strong> compares it with the mail servers and fixes what is wrong in one run: it <strong>removes duplicates, creates missing mail files, replaces cut-off ones, and frees the users that <code>02 - Build Batch</code> was silently skipping</strong>. It does not matter which machine or which release (4.5 or older) registered a user. Run it again as often as you like: it only does what is still missing and never overwrites a mail file.</p>
@@ -256,7 +256,7 @@ footer{color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);padd
 <p>Mac: <code>scripts/mac/sync_to_github.sh</code> (commit + push). Windows: <code>scripts\windows\BulkReg_SyncFromGitHub.ps1 -DryRun</code>, then without <code>-DryRun</code> (safe pull; lists the <code>.lss</code> files to paste into Designer).</p>
 <h2 id="appendix-all-scripts-and-code-click-to-expand-copy">Appendix: all scripts and code (click to expand, copy)</h2>
 <h3 id="listing-script-linux-mail-server">Listing script, Linux mail server</h3>
-<details class="script"><summary>scripts/linux/bulkreg_list_mailfiles.sh<span>26 lines - click to open, then Copy</span></summary><div class="cb"><pre><code class="language-powershell">#!/usr/bin/env bash
+<details class="script"><summary>scripts/linux/bulkreg_list_mailfiles.sh<span>30 lines - click to open, then Copy</span></summary><div class="cb"><pre><code class="language-powershell">#!/usr/bin/env bash
 # bulkreg_list_mailfiles.sh - list the mail files of THIS Domino server for BulkReg agent 13 - Recover Users
 #
 # Run on each Linux mail server (read-only; it only lists files):
@@ -267,17 +267,21 @@ footer{color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);padd
 # Covers the folder &quot;mail&quot; and &quot;mail&lt;number&gt;&quot; (mail1, mail2 ...). Other folders: set FOLDERS=&quot;mail mail1 mail2 hr&quot;.
 # Not a replacement for Domino&#x27;s own view of the files: it lists what is on disk. A file that is copied or
 # half-written right now may show a small size; agent 13 opens small files to check them.
+# Symbolic links (mail1 -&gt; /mnt/mail1 on another file system, common on RHEL) ARE followed (find -L).
+# Run as the Domino OS user (e.g. sudo -u notes ./bulkreg_list_mailfiles.sh ...) so every folder is readable.
 set -euo pipefail
 DATA=&quot;${1:-}&quot;; SERVER=&quot;${2:-}&quot;; OUT=&quot;${3:-}&quot;
 [ -d &quot;$DATA&quot; ] &amp;&amp; [ -n &quot;$SERVER&quot; ] || { echo &quot;Usage: $0 &lt;data directory&gt; &lt;server name&gt; [output.csv]&quot; &gt;&amp;2; exit 1; }
 [ -n &quot;$OUT&quot; ] || OUT=&quot;maillist_$(printf &#x27;%s&#x27; &quot;$SERVER&quot; | tr &#x27;/ &#x27; &#x27;--&#x27;)_$(date +%Y%m%d-%H%M%S).csv&quot;
 DATA=&quot;${DATA%/}&quot;
+# Domino directory links (mail1.dir = a text file that points elsewhere) are not followed: list those targets separately.
+for d in &quot;$DATA&quot;/*.dir; do [ -f &quot;$d&quot; ] &amp;&amp; echo &quot;WARNING: Domino directory link $d -&gt; $(head -n1 &quot;$d&quot;) is NOT listed; run this script on the target or set FOLDERS.&quot; &gt;&amp;2; done
 {
   printf &#x27;Server,Path,Bytes,Modified\n&#x27;
   if [ -n &quot;${FOLDERS:-}&quot; ]; then
-    for f in $FOLDERS; do [ -d &quot;$DATA/$f&quot; ] &amp;&amp; find &quot;$DATA/$f&quot; -maxdepth 1 -type f -iname &#x27;*.nsf&#x27; -printf &#x27;%P\t%s\t%TY-%Tm-%Td %TH:%TM\n&#x27; | sed &quot;s|^|$f/|&quot;; done
+    for f in $FOLDERS; do [ -d &quot;$DATA/$f&quot; ] &amp;&amp; find -L &quot;$DATA/$f&quot; -maxdepth 1 -type f -iname &#x27;*.nsf&#x27; -printf &#x27;%P\t%s\t%TY-%Tm-%Td %TH:%TM\n&#x27; | sed &quot;s|^|$f/|&quot;; done
   else
-    find &quot;$DATA&quot; -mindepth 2 -maxdepth 2 -type f -iname &#x27;*.nsf&#x27; \( -path &quot;$DATA/mail/*&quot; -o -path &quot;$DATA/mail[0-9]*/*&quot; \) -printf &#x27;%P\t%s\t%TY-%Tm-%Td %TH:%TM\n&#x27;
+    find -L &quot;$DATA&quot; -mindepth 2 -maxdepth 2 -type f -iname &#x27;*.nsf&#x27; \( -path &quot;$DATA/mail/*&quot; -o -path &quot;$DATA/mail[0-9]*/*&quot; \) -printf &#x27;%P\t%s\t%TY-%Tm-%Td %TH:%TM\n&#x27;
   fi | awk -F&#x27;\t&#x27; -v s=&quot;$SERVER&quot; &#x27;{ gsub(/&quot;/,&quot;\&quot;\&quot;&quot;,$1); printf &quot;\&quot;%s\&quot;,\&quot;%s\&quot;,%s,\&quot;%s\&quot;\n&quot;, s, $1, $2, $3 }&#x27;
 } &gt; &quot;$OUT&quot;
 echo &quot;Wrote $OUT ($(($(wc -l &lt; &quot;$OUT&quot;) - 1)) mail files)&quot;
@@ -356,8 +360,8 @@ End Sub
 </code></pre></div></details>
 
 <h3 id="library-bulkregrecover-paste-into-a-new-script-library">Library BulkRegRecover (paste into a new script library)</h3>
-<details class="script"><summary>lotusscript/BulkRegRecover.lss<span>998 lines - click to open, then Copy</span></summary><div class="cb"><pre><code class="language-powershell">&#x27;=====================================================================
-&#x27; Script Library : BulkRegRecover           Version 4.6.0
+<details class="script"><summary>lotusscript/BulkRegRecover.lss<span>1041 lines - click to open, then Copy</span></summary><div class="cb"><pre><code class="language-powershell">&#x27;=====================================================================
+&#x27; Script Library : BulkRegRecover           Version 4.6.0 + 4.6.1 DRAFT changes (F1: BRR_Classify, BRR_CreateOne - not compiled, not run against Domino)
 &#x27; Purpose        : Agent  BulkReg\13 - Recover Users  -&gt;  BR_RunRecover
 &#x27;                  ONE agent that checks every user against the Domino Directory (single source of truth) and the
 &#x27;                  mail servers, and repairs what is wrong, in this order:
@@ -386,6 +390,8 @@ End Sub
 &#x27;   MAIL_MISSING -&gt; CREATE_MAIL      EMPTY_SHELL -&gt; REPLACE_SHELL (RepairRemoveEmptyShells=1, BulkReg mail folder only)
 &#x27;   DUPLICATE -&gt; REMOVE_DUPLICATE    BLOCKED_STALE_BATCH -&gt; CLOSE_BATCH
 &#x27;   READY_FOR_02 -&gt; REGISTER (02 + 03)   ACL_TITLE_OFF -&gt; FIX_ACL_TITLE   REPLICAS_MISSING -&gt; REQUEST_REPLICAS
+&#x27;   HOME_MISSING_COPY_ELSEWHERE -&gt; MANUAL (4.6.1: home copy gone, a replica survives on another cluster member: never created)
+&#x27;   MEMBER_UNREACHABLE -&gt; MANUAL (4.6.1: home copy gone and a cluster member does not answer: never created)
 &#x27;   everything else -&gt; MANUAL with the reason in Detail
 &#x27; Several machines: PartitionCount / PartitionIndex (4.5.0) + a guard in the central log database (RecoverGuard=1).
 &#x27; Idempotent: the plan is rebuilt from the directory each run; after a stop, hang or crash simply run it again.
@@ -441,7 +447,7 @@ Sub BRR_Cleanup()
     Set gAdminP = Nothing
     Set gRunDoc = Nothing
     Set gLogDb = Nothing
-    Erase gRecInv: Erase gRecSizes: Erase gRecSrvOk: Erase gRecOpenIds: Erase gRecBatchOf: Erase gRecBatchAge: Erase gRecBatchUsers
+    Erase gRecInv: Erase gRecSizes: Erase gRecSrvOk: Erase gSrvOK: Erase gRecOpenIds: Erase gRecBatchOf: Erase gRecBatchAge: Erase gRecBatchUsers
 End Sub
 
 Sub BRR_Main()
@@ -490,7 +496,7 @@ Sub BRR_Main()
     If gRecDupMethod &lt;&gt; &quot;ADMINP&quot; And gRecDupMethod &lt;&gt; &quot;DIRECT&quot; And gRecDupMethod &lt;&gt; &quot;AUTO&quot; Then Error 8104, &quot;DuplicateDeleteMethod must be ADMINP, DIRECT or AUTO (found: &quot; &amp; gRecDupMethod &amp; &quot;)&quot;
     gRecDupMust = &quot;,&quot; &amp; LCase$(Replace(Trim$(CfgS(&quot;DuplicateMustMatch&quot;, &quot;name,short,inet,first,last&quot;)), &quot; &quot;, &quot;&quot;)) &amp; &quot;,&quot;
     origReplicas = CfgB(&quot;CreateClusterReplicas&quot;, True)
-    Erase gRecInv: Erase gRecSizes: Erase gRecSrvOk: Erase gRecOpenIds: Erase gRecBatchOf: Erase gRecBatchAge: Erase gRecBatchUsers
+    Erase gRecInv: Erase gRecSizes: Erase gRecSrvOk: Erase gSrvOK: Erase gRecOpenIds: Erase gRecBatchOf: Erase gRecBatchAge: Erase gRecBatchUsers
 
     If Trim$(CfgS(&quot;MailTemplate&quot;, &quot;&quot;)) = &quot;&quot; Then
         BR_Close &quot;MailTemplate missing&quot;
@@ -866,8 +872,28 @@ Function BRR_Classify(doc As NotesDocument, act As String, detail As String, kee
         present = BR_MailFileExists(srv, mf)
     End If
     If Not present Then
+        &#x27; 4.6.1: the home copy is gone - is there a replica on another cluster member (DC2/DR1/DR2)? Creating a new file
+        &#x27; here would give it a NEW replica ID at the same path: AdminP replica requests then fail and the mail is split.
+        &#x27; Never create in that case; a person restores the home copy from the surviving replica (runbook F1).
+        u.HomeServer = srv: u.MailFile = mf
+        u.ClusterReplicas = BR_ReplicaServers(srv, &quot;&quot;)
+        via = BR_MailFileExistsAny(u)
+        If via &lt;&gt; &quot;&quot; Then
+            BRR_Classify = &quot;HOME_MISSING_COPY_ELSEWHERE&quot;: act = &quot;MANUAL&quot;
+            detail = &quot;Mail file &quot; &amp; srv &amp; &quot;!!&quot; &amp; mf &amp; &quot; is missing on the home server but exists on &quot; &amp; via &amp; _
+            &quot;: NOT created (a new file would get a new replica ID). Create a replica from &quot; &amp; via &amp; &quot; back to &quot; &amp; srv &amp; &quot; - see RUNBOOK-cluster-reconciliation F1&quot;
+            Exit Function
+        End If
+        &#x27; a member that does not answer may hold the only surviving replica: &quot;missing everywhere&quot; is not proven
+        via = BR_ReplicaServersDown(u, gRecSrvOk)
+        If via &lt;&gt; &quot;&quot; Then
+            BRR_Classify = &quot;MEMBER_UNREACHABLE&quot;: act = &quot;MANUAL&quot;
+            detail = &quot;Mail file &quot; &amp; srv &amp; &quot;!!&quot; &amp; mf &amp; &quot; is missing on the home server; cluster member(s) &quot; &amp; via &amp; _
+            &quot; do not answer, so a surviving replica cannot be ruled out. Run again when every member is up&quot;
+            Exit Function
+        End If
         BRR_Classify = &quot;MAIL_MISSING&quot;: act = &quot;CREATE_MAIL&quot;
-        detail = &quot;Mail file &quot; &amp; srv &amp; &quot;!!&quot; &amp; mf &amp; &quot; does not exist&quot;
+        detail = &quot;Mail file &quot; &amp; srv &amp; &quot;!!&quot; &amp; mf &amp; &quot; does not exist&quot; &amp; BR_IIfStr(u.ClusterReplicas = &quot;&quot;, &quot;&quot;, &quot; (not on &quot; &amp; u.ClusterReplicas &amp; &quot; either)&quot;)
         Exit Function
     End If
 
@@ -1077,7 +1103,7 @@ End Function
 &#x27; Never overwrites: the existence is confirmed again right before the create.
 &#x27; ---------------------------------------------------------------------
 Function BRR_CreateOne(doc As NotesDocument, nid As String) As String
-    Dim u As BRUser, t0 As Double, t1 As Double, srv As String, tRes As String, aRes As String, cr As String
+    Dim u As BRUser, t0 As Double, t1 As Double, srv As String, tRes As String, aRes As String, cr As String, via As String
     t0 = Timer
     On Error GoTo ErrH
     If doc Is Nothing Then
@@ -1101,9 +1127,30 @@ Function BRR_CreateOne(doc As NotesDocument, nid As String) As String
         BRR_CreateOne = &quot;EXISTS&quot;
         Exit Function
     End If
-    gRecSecExists = BR_Elapsed(t1)
     cr = BR_ReplicaServers(srv, &quot;&quot;)
     u.ClusterReplicas = cr
+    &#x27; 4.6.1: missing at home - confirmed again on the other cluster members right before the create (the plan may be old)
+    via = BR_MailFileExistsAny(u)
+    gRecSecExists = BR_Elapsed(t1)
+    If via &lt;&gt; &quot;&quot; Then
+        u.MailFileStatus = &quot;HOME_MISSING_COPY_ELSEWHERE&quot;
+        u.ReplicaStatus = &quot;NOT_REQUESTED (copy exists on &quot; &amp; via &amp; &quot;)&quot;
+        Call BR_Audit(u, gMode, &quot;RECOVER_MAIL&quot;, &quot;SKIPPED&quot;, BR_Elapsed(t0), &quot;HOME_MISSING_COPY_ELSEWHERE: missing on &quot; &amp; srv &amp; &quot; but exists on &quot; &amp; via &amp; _
+        &quot; - NOT created (a new file would get a new replica ID). Create a replica from &quot; &amp; via &amp; &quot; back to &quot; &amp; srv &amp; &quot; (RUNBOOK-cluster-reconciliation F1)&quot;)
+        BR_Log LVL_WARN, &quot;SKIP create &quot; &amp; srv &amp; &quot;!!&quot; &amp; u.MailFile &amp; &quot; : a replica exists on &quot; &amp; via
+        BRR_CreateOne = &quot;SKIP:elsewhere&quot;
+        Exit Function
+    End If
+    via = BR_ReplicaServersDown(u, gRecSrvOk)
+    If via &lt;&gt; &quot;&quot; Then
+        u.MailFileStatus = &quot;MEMBER_UNREACHABLE&quot;
+        u.ReplicaStatus = &quot;NOT_REQUESTED (&quot; &amp; via &amp; &quot; does not answer)&quot;
+        Call BR_Audit(u, gMode, &quot;RECOVER_MAIL&quot;, &quot;SKIPPED&quot;, BR_Elapsed(t0), &quot;MEMBER_UNREACHABLE: missing on &quot; &amp; srv &amp; &quot;; cluster member(s) &quot; &amp; via &amp; _
+        &quot; do not answer, so a surviving replica cannot be ruled out - NOT created. Run again when every member is up.&quot;)
+        BR_Log LVL_WARN, &quot;SKIP create &quot; &amp; srv &amp; &quot;!!&quot; &amp; u.MailFile &amp; &quot; : cluster member(s) not answering: &quot; &amp; via
+        BRR_CreateOne = &quot;SKIP:member_down&quot;
+        Exit Function
+    End If
     u.MailFileStatus = &quot;MAILFILE_MISSING&quot;
 
     t1 = Timer

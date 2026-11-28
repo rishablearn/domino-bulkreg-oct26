@@ -1,5 +1,5 @@
 '=====================================================================
-' Script Library : BulkRegRecover           Version 4.6.1 DRAFT (F1 fix in BRR_Classify / BRR_CreateOne - not compiled, not run against Domino)
+' Script Library : BulkRegRecover           Version 4.6.0 + 4.6.1 DRAFT changes (F1: BRR_Classify, BRR_CreateOne - not compiled, not run against Domino)
 ' Purpose        : Agent  BulkReg\13 - Recover Users  ->  BR_RunRecover
 '                  ONE agent that checks every user against the Domino Directory (single source of truth) and the
 '                  mail servers, and repairs what is wrong, in this order:
@@ -29,6 +29,7 @@
 '   DUPLICATE -> REMOVE_DUPLICATE    BLOCKED_STALE_BATCH -> CLOSE_BATCH
 '   READY_FOR_02 -> REGISTER (02 + 03)   ACL_TITLE_OFF -> FIX_ACL_TITLE   REPLICAS_MISSING -> REQUEST_REPLICAS
 '   HOME_MISSING_COPY_ELSEWHERE -> MANUAL (4.6.1: home copy gone, a replica survives on another cluster member: never created)
+'   MEMBER_UNREACHABLE -> MANUAL (4.6.1: home copy gone and a cluster member does not answer: never created)
 '   everything else -> MANUAL with the reason in Detail
 ' Several machines: PartitionCount / PartitionIndex (4.5.0) + a guard in the central log database (RecoverGuard=1).
 ' Idempotent: the plan is rebuilt from the directory each run; after a stop, hang or crash simply run it again.
@@ -84,7 +85,7 @@ Sub BRR_Cleanup()
 	Set gAdminP = Nothing
 	Set gRunDoc = Nothing
 	Set gLogDb = Nothing
-	Erase gRecInv: Erase gRecSizes: Erase gRecSrvOk: Erase gRecOpenIds: Erase gRecBatchOf: Erase gRecBatchAge: Erase gRecBatchUsers
+	Erase gRecInv: Erase gRecSizes: Erase gRecSrvOk: Erase gSrvOK: Erase gRecOpenIds: Erase gRecBatchOf: Erase gRecBatchAge: Erase gRecBatchUsers
 End Sub
 
 Sub BRR_Main()
@@ -133,7 +134,7 @@ Sub BRR_Main()
 	If gRecDupMethod <> "ADMINP" And gRecDupMethod <> "DIRECT" And gRecDupMethod <> "AUTO" Then Error 8104, "DuplicateDeleteMethod must be ADMINP, DIRECT or AUTO (found: " & gRecDupMethod & ")"
 	gRecDupMust = "," & LCase$(Replace(Trim$(CfgS("DuplicateMustMatch", "name,short,inet,first,last")), " ", "")) & ","
 	origReplicas = CfgB("CreateClusterReplicas", True)
-	Erase gRecInv: Erase gRecSizes: Erase gRecSrvOk: Erase gRecOpenIds: Erase gRecBatchOf: Erase gRecBatchAge: Erase gRecBatchUsers
+	Erase gRecInv: Erase gRecSizes: Erase gRecSrvOk: Erase gSrvOK: Erase gRecOpenIds: Erase gRecBatchOf: Erase gRecBatchAge: Erase gRecBatchUsers
 
 	If Trim$(CfgS("MailTemplate", "")) = "" Then
 		BR_Close "MailTemplate missing"
@@ -521,6 +522,14 @@ Function BRR_Classify(doc As NotesDocument, act As String, detail As String, kee
 			": NOT created (a new file would get a new replica ID). Create a replica from " & via & " back to " & srv & " - see RUNBOOK-cluster-reconciliation F1"
 			Exit Function
 		End If
+		' a member that does not answer may hold the only surviving replica: "missing everywhere" is not proven
+		via = BR_ReplicaServersDown(u, gRecSrvOk)
+		If via <> "" Then
+			BRR_Classify = "MEMBER_UNREACHABLE": act = "MANUAL"
+			detail = "Mail file " & srv & "!!" & mf & " is missing on the home server; cluster member(s) " & via & _
+			" do not answer, so a surviving replica cannot be ruled out. Run again when every member is up"
+			Exit Function
+		End If
 		BRR_Classify = "MAIL_MISSING": act = "CREATE_MAIL"
 		detail = "Mail file " & srv & "!!" & mf & " does not exist" & BR_IIfStr(u.ClusterReplicas = "", "", " (not on " & u.ClusterReplicas & " either)")
 		Exit Function
@@ -768,6 +777,16 @@ Function BRR_CreateOne(doc As NotesDocument, nid As String) As String
 		" - NOT created (a new file would get a new replica ID). Create a replica from " & via & " back to " & srv & " (RUNBOOK-cluster-reconciliation F1)")
 		BR_Log LVL_WARN, "SKIP create " & srv & "!!" & u.MailFile & " : a replica exists on " & via
 		BRR_CreateOne = "SKIP:elsewhere"
+		Exit Function
+	End If
+	via = BR_ReplicaServersDown(u, gRecSrvOk)
+	If via <> "" Then
+		u.MailFileStatus = "MEMBER_UNREACHABLE"
+		u.ReplicaStatus = "NOT_REQUESTED (" & via & " does not answer)"
+		Call BR_Audit(u, gMode, "RECOVER_MAIL", "SKIPPED", BR_Elapsed(t0), "MEMBER_UNREACHABLE: missing on " & srv & "; cluster member(s) " & via & _
+		" do not answer, so a surviving replica cannot be ruled out - NOT created. Run again when every member is up.")
+		BR_Log LVL_WARN, "SKIP create " & srv & "!!" & u.MailFile & " : cluster member(s) not answering: " & via
+		BRR_CreateOne = "SKIP:member_down"
 		Exit Function
 	End If
 	u.MailFileStatus = "MAILFILE_MISSING"

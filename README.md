@@ -1,10 +1,10 @@
 # BulkReg – Bulk registration of DirSync users in HCL Domino (ID Vault)
 
 BulkReg 4.6.0 · run from the **HCL Domino Administrator client on Windows** · Domino 14.x
-**Full step-by-step guide (start here):** `docs/BulkReg_Admin_Guide.html`, same version as the kit (4.4.0). It assumes nothing exists and walks through every click: directory roles, CA/RA, ID Vault, Security Settings, explicit policy, folders, config, bulkreg.nsf, library, agents, signing, then each batch.
+**Full step-by-step guide (start here):** `docs/BulkReg_Admin_Guide.html` (last updated for 4.4.0; the release notes below and `CHANGELOG.md` cover what changed since). It assumes nothing exists and walks through every click: directory roles, CA/RA, ID Vault, Security Settings, explicit policy, folders, config, bulkreg.nsf, library, agents, signing, then each batch.
 
 ## Mail cluster reconciliation (2 DC + 2 DR)
-- **`RUNBOOK-cluster-reconciliation.md`**: which existing agents cover the cluster (09, 04, 13), the review findings, and the step-by-step remediation for each status. New read-only helper **`scripts/windows/BulkReg_ClusterReconcile.ps1`** builds one user x member matrix (DC/DR copies, status, remediation, orphans, coverage, HTML report) from `RECON_<run>_all.csv` (agent 09) and the per-server mail lists. Tested on synthetic data only.
+- **`RUNBOOK-cluster-reconciliation.md`**: which existing agents cover the cluster (09, 04, 13), the review findings and their status, and the step-by-step procedure for RHEL servers with 2 home servers (DC) + 2 DR, with the remediation for each status. HTML: `docs/BulkReg_Runbook_Cluster_Reconciliation.html` (built by `python3 scripts/build_docs_html.py`). New read-only helper **`scripts/windows/BulkReg_ClusterReconcile.ps1`** builds one user x member matrix (DC/DR copies, status, remediation, orphans, coverage, HTML report) from `RECON_<run>_all.csv` (agent 09) and the per-server mail lists. Tested on synthetic data only.
 
 ## What changed in 4.6.0: 12 - Remove Duplicates and 13 - Recover Users
 - **One agent that checks everything against the Domino Directory and the mail servers and repairs it in one run:** removes unregistered duplicates, creates missing mail files, replaces cut-off ones, closes stale batch files that make 02 build nothing, verifies and requests cluster replicas. Mail servers are read from CSV lists (`scripts/linux/bulkreg_list_mailfiles.sh`, `scripts/windows/BulkReg_ListMailFiles.ps1`). Safe to run again after any stop or hang; works the same for users registered by 4.5 or older. Several machines: `PartitionCount`/`PartitionIndex` + a log-database guard. Procedure: **`SOP-recover-failed-users.md`** (HTML: `docs/BulkReg_SOP_Recover_Failed_Users.html`). Library `lotusscript/BulkRegRecover.lss`, agent `lotusscript/Agent13_Recover.lss`. Agents 00-11 unchanged (12 is new in this release too). Upgrade: `DEPLOY-4.6.0.md`. Git helpers: `scripts/mac/sync_to_github.sh`, `scripts/windows/BulkReg_SyncFromGitHub.ps1`. Not compiled or run against Domino.
@@ -77,7 +77,7 @@ DirSync creates Person documents for AD users, but those users have no Notes ID 
 Every action is audited.
 
 **Mail files (`bulkreg.ini`, guide D3a):**
-- **Name = last name** (`MailFileNaming=LASTNAME` → `smith.nsf`; `Müller` → `mueller.nsf`).
+- **Name from `MailFileNaming`**: `SHORTNAME` (the template setting) → `<shortname>.nsf`; `LASTNAME` (built-in default) → `smith.nsf` (`Müller` → `mueller.nsf`); `FIRSTINITIAL_LASTNAME` → `jsmith.nsf`.
 - **Unique per home server.** A name is checked against all mail folders on the server, Person documents, open batches and the batch itself. A clash becomes `smith2.nsf` (`MailFileCollision=SUFFIX`), or the row is excluded (`ERROR`).
 - **Numbered folders** `mail1`, `mail2` … **directly under the Domino data directory** (next to the existing `mail` folder, not inside it), with at most `MailFilesPerFolder=1000` files each, counting files already there. `MailFolderPrefix=mail` is the name **without** the number; BulkReg rejects `mail1` or `mail\mail`. Existing folders in `MailExistingFolders` (default `mail`) are only checked for duplicate names and never written to.
   ```

@@ -1,0 +1,506 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BulkReg Runbook: cluster reconciliation 4.6.0</title>
+<style>
+:root{
+  --bg:#F7F7FC; --surface:#FFFFFF; --fg:#14142B; --muted:#5B6275; --line:#DCE6F0;
+  --teal:#17707F; --teal2:#2EC0CB; --blue:#0F5FDC; --thead:#17707F; --thead-fg:#FFFFFF; --alt:#F4F7FA;
+  --code-bg:#ECF3F8; --code-fg:#0B3D7A; --note-bg:#E8F6F7; --warn-bg:#FFF4E0; --warn:#9A5B00;
+  --band:linear-gradient(135deg,#0B1D3A 0%,#17707F 55%,#2EC0CB 100%);
+  --font:Arial,"Helvetica Neue",Helvetica,sans-serif; --mono:ui-monospace,Consolas,"SFMono-Regular",Menlo,monospace;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#0F141C; --surface:#161D27; --fg:#E7ECF3; --muted:#9AA6B8; --line:#2A3544;
+  --teal:#4FC3CF; --teal2:#36D6D9; --blue:#7FB0FF; --alt:#1A222E;
+  --code-bg:#1C2633; --code-fg:#9CC8FF; --note-bg:#132B30; --warn-bg:#2E2412; --warn:#F0B04A; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0F141C; --surface:#161D27; --fg:#E7ECF3; --muted:#9AA6B8; --line:#2A3544;
+  --teal:#4FC3CF; --teal2:#36D6D9; --blue:#7FB0FF; --alt:#1A222E;
+  --code-bg:#1C2633; --code-fg:#9CC8FF; --note-bg:#132B30; --warn-bg:#2E2412; --warn:#F0B04A; color-scheme:dark}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+body{background:var(--bg);color:var(--fg);font:15px/1.6 var(--font);margin:0}
+.band{background:var(--band);color:#fff;padding:28px 16px 26px}
+.band .in{max-width:1180px;margin:0 auto}
+.eyebrow{font-size:12px;letter-spacing:.12em;text-transform:uppercase;opacity:.85;font-weight:700}
+.band h1{font-size:clamp(26px,4vw,38px);line-height:1.15;margin:8px 0 8px;text-wrap:balance}
+.band p{margin:0;max-width:76ch;opacity:.94}
+.band a{color:#fff}
+.meta{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+.meta span{font-size:12.5px;border:1px solid rgba(255,255,255,.45);border-radius:20px;padding:3px 10px}
+.wrap{max-width:1180px;margin:0 auto;padding-inline:16px;display:grid;grid-template-columns:270px minmax(0,1fr);gap:40px}
+nav.toc{position:sticky;top:0;align-self:start;max-height:100vh;overflow:auto;padding-block:24px}
+.toc input{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:var(--fg);font:inherit;font-size:14px;margin-bottom:12px}
+.toc ul{list-style:none;margin:0;padding:0}
+.toc>ul>li{margin:2px 0}
+.toc a{display:block;color:var(--fg);text-decoration:none;font-size:13.5px;padding:4px 8px;border-radius:5px;border-left:3px solid transparent}
+.toc a:hover,.toc a:focus-visible{background:var(--alt);outline:none}
+.toc a.on{border-left-color:var(--teal2);color:var(--teal);font-weight:700}
+.toc li ul a{font-size:12.5px;color:var(--muted);padding-left:20px}
+.toc .other{margin-top:14px;font-size:13px}
+.toc .other a{display:inline;padding:0;border:0;color:var(--blue)}
+main{min-width:0;padding-block:24px 64px;max-width:900px}
+h2{font-size:24px;color:var(--teal);margin:34px 0 14px;padding-bottom:8px;border-bottom:2px solid var(--teal2);text-wrap:balance;scroll-margin-top:12px}
+h3{font-size:18px;color:var(--teal);margin:26px 0 8px;scroll-margin-top:12px}
+h4{font-size:15px;color:var(--blue);margin:20px 0 6px}
+p,li{max-width:80ch}
+ul,ol{padding-left:22px}
+li{margin:4px 0}
+a{color:var(--blue)}
+code{font-family:var(--mono);font-size:.88em;background:var(--code-bg);color:var(--code-fg);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+.cb{margin:12px 0}
+pre{background:var(--code-bg);border:1px solid var(--line);border-radius:6px;padding:14px 16px;overflow-x:auto;font-size:12.5px;line-height:1.45;margin:0}
+pre code{background:none;padding:0;color:var(--fg);overflow-wrap:normal;white-space:pre}
+.cp{display:block;margin:0 0 4px auto;font:600 12px var(--font);background:var(--surface);color:var(--teal);border:1px solid var(--line);border-radius:5px;padding:3px 9px;cursor:pointer}
+.cp:hover,.cp:focus-visible{border-color:var(--teal2);outline:none}
+.cp.ok{color:#1A7F37;border-color:#1A7F37}
+details.script{border:1px solid var(--line);border-radius:6px;background:var(--surface);margin:12px 0}
+details.script>summary{cursor:pointer;padding:10px 14px;font-weight:700;color:var(--teal);list-style-position:inside}
+details.script>summary span{font-weight:400;color:var(--muted);font-size:12.5px;margin-left:8px}
+details.script .cb{margin:0;padding:0 10px 10px}
+.tw{overflow-x:auto;margin:10px 0 18px;border:1px solid var(--line);border-radius:6px}
+table{border-collapse:collapse;width:100%;font-size:13.5px;background:var(--surface)}
+th{background:var(--thead);color:var(--thead-fg);text-align:left;padding:8px 10px;font-weight:700}
+td{padding:7px 10px;border-top:1px solid var(--line);vertical-align:top}
+tbody tr:nth-child(even) td{background:var(--alt)}
+.call{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;padding:12px 14px;border-radius:6px;margin:14px 0;border-left:4px solid var(--teal2);background:var(--note-bg)}
+.call b.l{color:var(--teal);font-size:12px;text-transform:uppercase;letter-spacing:.08em;padding-top:2px}
+.call.warn{border-left-color:var(--warn);background:var(--warn-bg)}
+.call.warn b.l{color:var(--warn)}
+.call p{margin:0 0 6px}
+.call p:last-child{margin:0}
+.tools{display:flex;gap:8px;margin-top:16px}
+.tools button,.menu{font:inherit;font-size:13px;color:#fff;background:transparent;border:1px solid rgba(255,255,255,.6);border-radius:6px;padding:5px 12px;cursor:pointer}
+.menu{display:none}
+footer{color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);padding-top:14px;margin-top:30px;max-width:900px}
+@media (max-width:860px){
+  .wrap{grid-template-columns:minmax(0,1fr);gap:0}
+  nav.toc{position:static;max-height:none;padding-block:12px 0}
+  .menu{display:inline-block}
+  nav.toc.closed ul,nav.toc.closed input{display:none}
+}
+@media print{
+  .band{background:#fff;color:#000;padding:0 0 10px}.band *{color:#000!important;border-color:#999!important}
+  nav.toc,.tools,.cp,.menu{display:none!important}.wrap{display:block}
+  details.script{display:block}details.script>*{display:block}
+  pre{white-space:pre-wrap}h2{break-after:avoid}.tw,pre,.call{break-inside:avoid}
+}
+</style>
+</head>
+<body>
+<header class="band"><div class="in">
+  <div class="eyebrow">HCL Software &middot; BulkReg 4.6.0</div>
+  <h1>RUNBOOK: Mail cluster reconciliation (2 DC + 2 DR, Domino on RHEL)</h1>
+  <p>Applies to BulkReg <strong>4.6.0</strong> plus the <strong>4.6.1 DRAFT</strong> changes in <code>BulkRegAgents</code> and <code>BulkRegRecover</code>. Last updated 2026-11-28. Written from a code review of the kit.</p>
+  <div class="meta"><span>Version 4.6.0</span><span>October 2026</span><span>Internal &ndash; confidential</span><span>Not yet tested against Domino</span></div>
+  <div class="tools"><button type="button" class="menu">Contents</button><button type="button" id="print">Print / save as PDF</button></div>
+</div></header>
+<div class="wrap">
+<nav class="toc" aria-label="Contents"><input type="search" placeholder="Filter contents" aria-label="Filter contents"><ul><li><a href="#1-what-already-exists-use-these-first">1. What already exists (use these first)</a></li><li><a href="#2-findings-from-the-review-and-their-status">2. Findings from the review and their status</a></li><li><a href="#3-procedure">3. Procedure</a><ul><li><a href="#r0-prerequisites-once-about-15-min">R0 - Prerequisites (once, about 15 min)</a></li><li><a href="#r1-collect-read-only-all-four-lists-within-one-hour">R1 - Collect (read-only; all four lists within one hour)</a></li><li><a href="#r2-run-the-cross-cluster-report-read-only-minutes">R2 - Run the cross-cluster report (read-only, minutes)</a></li><li><a href="#r3-remediate-most-severe-first">R3 - Remediate, most severe first</a></li><li><a href="#r4-verify-and-close">R4 - Verify and close</a></li></ul></li><li><a href="#4-data-handling">4. Data handling</a></li><li><a href="#5-open-follow-ups">5. Open follow-ups</a></li></ul><div class="other">Also: <a href="BulkReg_PostDeploy_Playbook_4.5.0.html">Post-deploy playbook</a> &middot; <a href="BulkReg_Deploy_4.5.0.html">Deployment steps</a> &middot; <a href="BulkReg_Guide_Merge_To_Single_Machine.html">Guide: merge to one machine</a> &middot; <a href="BulkReg_Guide_Reconcile_Duplicates.html">Guide: reconcile and duplicates</a> &middot; <a href="BulkReg_Deploy_4.6.0.html">Deployment steps 4.6.0</a> &middot; <a href="BulkReg_SOP_Recover_Failed_Users.html">SOP: recover failed users</a></div></nav>
+<main>
+
+<p><strong>Nothing here has been run against the production Domino cluster yet.</strong> The report script was tested only on synthetic data. The LotusScript changes have not been compiled. Every count you act on must come from your own run.</p>
+<p><strong>Environment this runbook assumes:</strong></p>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>Role</th>
+<th>Servers</th>
+<th>OS</th>
+<th>Holds</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Home mail servers (DC)</td>
+<td>DC1, DC2</td>
+<td>RHEL, data directory <code>/local/notesdata</code></td>
+<td>about 2,500 home mail files each, plus a replica of the other server's files</td>
+</tr>
+<tr>
+<td>DR mail servers</td>
+<td>DR1, DR2</td>
+<td>RHEL</td>
+<td>a replica of every mail file</td>
+</tr>
+<tr>
+<td>BulkReg admin workstation</td>
+<td>1</td>
+<td>Windows, Domino Administrator client</td>
+<td>runs the agents and the report script</td>
+</tr>
+</tbody>
+</table></div>
+<p>All four servers form <strong>one</strong> Domino mail cluster (<code>MailClusterServers</code> lists all four). So <strong>every member should hold every mail file: about 5,000 on each server.</strong></p>
+<p><strong>Goal:</strong> prove that every registered user's mail file exists on all four members. List every gap and every file nobody owns. Fix each gap with the least risky tool, then re-run until the report is clean.</p>
+<hr />
+<h2 id="1-what-already-exists-use-these-first">1. What already exists (use these first)</h2>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>Tool</th>
+<th>What it does for the cluster</th>
+<th>Limit</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Agent 09 - Reconcile</strong></td>
+<td>Directory vs <strong>home server</strong>: missing users, missing/incomplete mail files, orphans, duplicates → <code>RECON_&lt;run&gt;_*.csv</code>. Reads each user's home server from the Person document, so users on DC1 and DC2 are both covered.</td>
+<td>Does <strong>not</strong> check replicas on the other members (F2).</td>
+</tr>
+<tr>
+<td><strong>Agent 04 - Verify</strong></td>
+<td>Per <strong>batch</strong>: <code>REPLICAS_OK n/n</code> or <code>REPLICAS_MISSING</code> by <strong>replica ID</strong></td>
+<td>One batch at a time. No DC/DR view.</td>
+</tr>
+<tr>
+<td><strong>Agent 13 - Recover Users</strong> with <code>RecoverCheckReplicas=1</code></td>
+<td>Per user, all users: replica ID check on every member; requests missing replicas through AdminP. DryRun writes <code>RECOVER_&lt;run&gt;_plan.csv</code>.</td>
+<td><code>RecoverCheckReplicas=0</code> by default. Slow: one remote open per user per member.</td>
+</tr>
+<tr>
+<td><strong>Agents 08 and 13 (4.6.1 DRAFT)</strong></td>
+<td>Before creating a missing home mail file, check every member. They <strong>refuse to create</strong> when a copy exists elsewhere (<code>HOME_MISSING_COPY_ELSEWHERE</code>) or a member does not answer (<code>MEMBER_UNREACHABLE</code>).</td>
+<td>Not compiled or piloted yet (section 5).</td>
+</tr>
+<tr>
+<td><strong>Listing script</strong> <code>scripts/linux/bulkreg_list_mailfiles.sh</code></td>
+<td>File list per RHEL server (path, size, time). Read-only. Follows symlinked mail folders.</td>
+<td>Lists files, not replica IDs. Does not follow Domino <code>.dir</code> links (it warns about them).</td>
+</tr>
+<tr>
+<td><strong>Report script</strong> <code>scripts/windows/BulkReg_ClusterReconcile.ps1</code></td>
+<td>One <strong>user × 4-server matrix</strong>: DC/DR copy counts, status, severity, remediation; orphans per member; coverage per member; HTML report.</td>
+<td>Offline. It proves a <strong>path</strong> exists, not that it is a replica, so confirm with agent 13 before acting.</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Bottom line:</strong> the repair tools exist (08, 13, AdminP). The report script adds the missing piece: <strong>one consolidated cross-cluster view</strong>. It changes nothing in Domino.</p>
+<hr />
+<h2 id="2-findings-from-the-review-and-their-status">2. Findings from the review and their status</h2>
+<p>Source: code reading only, nothing compiled or run.</p>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>#</th>
+<th>Severity</th>
+<th>Finding</th>
+<th>Status</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>F1</td>
+<td><strong>Critical</strong></td>
+<td>Agents 08 and 13 checked only the <strong>home server</strong> before creating a mail file. If the home copy was lost but a replica survived on another member, they created a <strong>new, unrelated database</strong> (new replica ID) at the same path. Replica requests then failed and the user's mail was split. Agent 03 already checked every member.</td>
+<td><strong>Fixed in code (4.6.1 DRAFT), not compiled.</strong> <code>BR_RepairOne</code> (08), <code>BRR_Classify</code> and <code>BRR_CreateOne</code> (13) now check every member with <code>BR_MailFileExistsAny</code>. If a copy exists elsewhere, the user is set to <code>HOME_MISSING_COPY_ELSEWHERE</code> and nothing is created. <strong>Until the build is piloted, keep the manual rule:</strong> never run 08/13 for users the report marks <code>HOME_MISSING_COPY_ELSEWHERE</code>.</td>
+</tr>
+<tr>
+<td>F1b</td>
+<td>High</td>
+<td>The F1 check treated a member that <strong>does not answer</strong> as "no copy", so 08/13 could still create a duplicate while DR was down.</td>
+<td><strong>Fixed in code (4.6.1 DRAFT), not compiled.</strong> New <code>BR_ReplicaServersDown</code>: if any member does not answer, 08 skips the user and 13 plans it as <code>MEMBER_UNREACHABLE</code> / <code>MANUAL</code>. The reachability cache is reset at the start of every 08 and 13 run.</td>
+</tr>
+<tr>
+<td>F2</td>
+<td>High</td>
+<td>Agent 09 reports <code>OK</code> once the home copy exists. Missing DR replicas never appear in any 09 file.</td>
+<td><strong>Mitigated:</strong> use the report script for coverage and agent 13 (<code>RecoverCheckReplicas=1</code>) for replica ID proof.</td>
+</tr>
+<tr>
+<td>F3</td>
+<td>Medium</td>
+<td>The template <code>bulkreg.ini</code> has <code>MailClusterServers=</code> (empty) and <code>RecoverCheckReplicas=0</code>. If the <strong>live</strong> ini is the same, 03 requests no replicas at all.</td>
+<td><strong>Check the live ini</strong> (R0). It must list all four members.</td>
+</tr>
+<tr>
+<td>F4</td>
+<td>Low</td>
+<td><code>BR_CheckReplicas</code> counts a replica at a <strong>different path</strong> as OK; it only writes a WARN to the log.</td>
+<td><strong>Open (accepted).</strong> Search the 04/13 debug log for <code>is at a different path</code>. The report shows such a file as missing at the expected path and as an orphan where it really is.</td>
+</tr>
+<tr>
+<td>F5</td>
+<td>Low</td>
+<td>AdminP Create Replica fails when a <strong>non-replica</strong> file already sits at the destination path. 13 reports <code>FAILED</code>.</td>
+<td><strong>Manual</strong> (R3, <code>HOME_MISSING_COPY_ELSEWHERE</code> steps).</td>
+</tr>
+<tr>
+<td>F6</td>
+<td>Low</td>
+<td>README said the Admin Guide matches the kit (it is 4.4.0) and implied <code>MailFileNaming=LASTNAME</code> (the template uses <code>SHORTNAME</code>).</td>
+<td><strong>Fixed</strong> in <code>README.md</code>.</td>
+</tr>
+<tr>
+<td>F7</td>
+<td>High (RHEL)</td>
+<td>The Linux listing script did not follow <strong>symlinked</strong> mail folders (<code>mail1 -&gt; /mnt/mail1</code>). Every file in such a folder would have been reported missing.</td>
+<td><strong>Fixed:</strong> <code>find -L</code>, plus a warning for Domino <code>.dir</code> links. Syntax-checked; not yet run on RHEL.</td>
+</tr>
+<tr>
+<td>F8</td>
+<td>Low</td>
+<td>The draft headers said <code>Version 4.6.1 DRAFT</code>, so <code>bulkreg.cmd Versions</code> would have failed.</td>
+<td><strong>Fixed:</strong> headers read <code>Version 4.6.0 + 4.6.1 DRAFT changes</code> until the release is built.</td>
+</tr>
+</tbody>
+</table></div>
+<hr />
+<h2 id="3-procedure">3. Procedure</h2>
+<h3 id="r0-prerequisites-once-about-15-min">R0 - Prerequisites (once, about 15 min)</h3>
+<ol>
+<li>On the BulkReg workstation, open the <strong>live</strong> <code>C:\BulkReg\config\bulkreg.ini</code> and confirm:
+   - <code>MailClusterServers</code> lists all four members, with the exact Domino names, for example <code>DominoADMail/Demo,DominoADMail2/Demo,DominoADMailDR1/Demo,DominoADMailDR2/Demo</code>.
+   - <code>HomeServers</code> lists only the two DC servers.
+   - <code>ServerOS=LINUX</code> and <code>ServerDataDir=/local/notesdata</code> (or your real data directory).
+   - <code>DryRun=1</code>.</li>
+<li>On a DC server console, run <code>show cluster</code>. All four members must be in the cluster and reachable.</li>
+<li>On each RHEL server, check how the mail folders are mounted:
+   <code>bash
+   ls -ld /local/notesdata/mail* /local/notesdata/*.dir 2&gt;/dev/null</code>
+   Symlinks (<code>mail1 -&gt; /mnt/...</code>) are fine. A <code>.dir</code> file is a Domino directory link: list its target as well (the script warns).</li>
+<li>Copy <code>scripts/linux/bulkreg_list_mailfiles.sh</code> to each RHEL server and make it executable (<code>chmod 755</code>).</li>
+<li>Agree a <strong>change window</strong> for remediation (R3). The report itself (R1–R2) is read-only and can run any time.</li>
+</ol>
+<h3 id="r1-collect-read-only-all-four-lists-within-one-hour">R1 - Collect (read-only; all four lists within one hour)</h3>
+<ol>
+<li><strong>On each of the 4 RHEL servers</strong>, as the Domino OS user (<code>notes</code> below; use yours):
+   <code>bash
+   sudo -u notes ./bulkreg_list_mailfiles.sh /local/notesdata "DominoADMail/Demo"</code>
+   Use the server name <strong>exactly as in <code>MailClusterServers</code></strong>. Each run writes <code>maillist_&lt;server&gt;_&lt;time&gt;.csv</code> and prints the file count. Expect about 5,000 per server. A much lower number usually means an unlisted <code>.dir</code> link or mount.</li>
+<li>Copy the four CSV files to <code>C:\BulkReg\maillists\</code> on the workstation (scp or WinSCP). Older lists may stay; the report uses the newest list per server.</li>
+<li>In bulkreg.nsf, run <strong>09 - Reconcile</strong> (leave the expected-users prompt empty, or give your master list). Note the path of <code>RECON_&lt;run&gt;_all.csv</code>.</li>
+</ol>
+<h3 id="r2-run-the-cross-cluster-report-read-only-minutes">R2 - Run the cross-cluster report (read-only, minutes)</h3>
+<p>On the Windows workstation:</p>
+<div class="cb"><pre><code class="language-bash">powershell -ExecutionPolicy Bypass -File C:\BulkReg\kit\scripts\windows\BulkReg_ClusterReconcile.ps1 -ReconAll C:\BulkReg\reconcile\RECON_&lt;run&gt;_all.csv -MailListDir C:\BulkReg\maillists -DCServers &quot;DominoADMail/Demo,DominoADMail2/Demo&quot; -DRServers &quot;DominoADMailDR1/Demo,DominoADMailDR2/Demo&quot;
+</code></pre></div>
+<p>Output goes to <code>C:\BulkReg\reconcile\CLUSTER_&lt;time&gt;\</code>:</p>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>File</th>
+<th>Use</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>report.html</code></td>
+<td>Management view: KPIs, coverage per member, counts per status with remediation, first 500 exceptions</td>
+</tr>
+<tr>
+<td><code>1_matrix.csv</code></td>
+<td>Every registered user: Y/N/? and MB on each member; <code>CopiesDC</code>, <code>CopiesDR</code>; <code>Status</code>; <code>AllIssues</code>; <code>MissingOn</code>; <code>CopyFoundOn</code>; <code>Remediation</code></td>
+</tr>
+<tr>
+<td><code>2_exceptions.csv</code></td>
+<td>The work list: every row that is not <code>OK</code>. Filter on <code>Status</code>.</td>
+</tr>
+<tr>
+<td><code>3_orphans.csv</code></td>
+<td>Files in <code>mail1..mailN</code> on a member that no Person document uses</td>
+</tr>
+<tr>
+<td><code>4_server_summary.csv</code></td>
+<td>Per member: list used and its age, expected, present, missing, shells, orphans, coverage %</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>What a healthy result looks like:</strong></p>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>Member</th>
+<th>Expected</th>
+<th>Present</th>
+<th>Coverage</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>DC1</td>
+<td>~5,000 (all registered users)</td>
+<td>= Expected</td>
+<td>100 %</td>
+</tr>
+<tr>
+<td>DC2</td>
+<td>~5,000</td>
+<td>= Expected</td>
+<td>100 %</td>
+</tr>
+<tr>
+<td>DR1</td>
+<td>~5,000</td>
+<td>= Expected</td>
+<td>100 %</td>
+</tr>
+<tr>
+<td>DR2</td>
+<td>~5,000</td>
+<td>= Expected</td>
+<td>100 %</td>
+</tr>
+</tbody>
+</table></div>
+<p>Read the <strong>WARNINGS</strong> block first. A missing or old list, or lists written hours apart, makes the result unreliable: fix that and run again. If every user shows <code>REPLICA_MISSING</code> on one particular server, check that server's list (wrong server name, folder not listed) before suspecting replication.</p>
+<p>Optional thresholds: <code>-ShellMaxBytes</code> (default 1 MB, as agent 13), <code>-SizeDriftPct</code> (default 50), <code>-MaxListAgeHours</code> (default 24), <code>-OrphanFolderPattern '^mail\d*$'</code> (also scans the old <code>mail</code> folder).</p>
+<p><strong>Upper and lower case:</strong> the report matches paths case-insensitively. RHEL file names are case-sensitive, so a file named <code>Mail1/Smith.nsf</code> counts as present even if Domino cannot open it as <code>mail1/smith.nsf</code>. Agent 13's replica ID check (which opens each file) catches that.</p>
+<h3 id="r3-remediate-most-severe-first">R3 - Remediate, most severe first</h3>
+<p>Fix rows in the order below. <strong>Always run agent 13 with <code>DryRun=1, RecoverCheckReplicas=1</code> first.</strong> Its plan confirms by <strong>replica ID</strong> what the file lists can only suggest. Stop and escalate if 13 disagrees with the report.</p>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>Status</th>
+<th>Sev.</th>
+<th>Meaning</th>
+<th>Remediation (exact path)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>NO_MAIL_ITEM</code></td>
+<td>Critical</td>
+<td>Registered, but the Person document has no MailServer/MailFile</td>
+<td>Manual: confirm the right server and path, set both items in the Person document, then 08 for that user (scope file <code>RECON_&lt;run&gt;_gaps.csv</code>).</td>
+</tr>
+<tr>
+<td><code>MISSING_EVERYWHERE</code></td>
+<td>Critical</td>
+<td>No copy on any of the 4 members</td>
+<td>Agent 13: <code>DryRun=1</code> → review the <code>CREATE_MAIL</code> row → pilot <code>RecoverMaxCreates=10</code>, <code>DryRun=0</code>, type <code>RECOVER</code> → run again with <code>RecoverCheckReplicas=1</code> to request replicas. If the user had mail before, raise a <strong>restore from backup</strong> ticket first: a new file is empty.</td>
+</tr>
+<tr>
+<td><code>HOME_MISSING_COPY_ELSEWHERE</code></td>
+<td>Critical</td>
+<td>Home server has no copy, but another member does (<code>CopyFoundOn</code>)</td>
+<td><strong>Do NOT run 08/13 for these users until the 4.6.1 build is piloted (F1).</strong> 1) Open the surviving copy and confirm it is the user's (title, ACL, recent mail). 2) Confirm the home path is really empty (Admin client &gt; Files tab on the home server); a list the ID could not fully read is not proof. 3) Admin client &gt; Files &gt; select the database on the surviving server &gt; <strong>Database &gt; Create Replica(s)</strong> → home server, <strong>same path</strong>, copy ACL. Or point MailServer at the surviving member if it should become the home server. 4) Re-run 13 <code>DryRun=1, RecoverCheckReplicas=1</code> and request the remaining replicas.</td>
+</tr>
+<tr>
+<td><code>HOME_SHELL</code></td>
+<td>High</td>
+<td>Home copy is under 1 MB (cut-off or empty)</td>
+<td>1) Check it is not still being copied (size growing, AdminP request pending). 2) If a member holds a full copy (<code>_MB</code> columns), handle it like <code>HOME_MISSING_COPY_ELSEWHERE</code> and do not replace. 3) Otherwise run agent 13 with <code>RepairRemoveEmptyShells=1</code> (it only replaces files with no data inside BulkReg folders), then request replicas.</td>
+</tr>
+<tr>
+<td><code>NO_DR_COPY</code></td>
+<td>High</td>
+<td>Home is fine; <strong>neither</strong> DR member has a copy. The user has no mail if the DC is lost.</td>
+<td>Agent 13 with <code>RecoverCheckReplicas=1</code>: <code>DryRun=1</code> → plan shows <code>REQUEST_REPLICAS</code> → <code>DryRun=0</code>. On the DR consoles run <code>tell adminp process all</code> and watch the Administration Requests database for failures (disk space or ACL errors are common). Re-run R1–R2 after AdminP has run.</td>
+</tr>
+<tr>
+<td><code>REPLICA_MISSING</code></td>
+<td>Medium</td>
+<td>Home is fine; some members (but not both DR) have no copy</td>
+<td>As <code>NO_DR_COPY</code>. For one batch only, agent 04 also requests and verifies.</td>
+</tr>
+<tr>
+<td><code>REPLICA_SIZE_DRIFT</code></td>
+<td>Low</td>
+<td>A member copy is less than 50 % of the home size</td>
+<td>Usually replication is behind or an initial copy was interrupted. Check <code>show cluster</code> and the database's replication history. Force with <code>replicate &lt;server&gt; &lt;path&gt;</code> from the console if needed. Re-check after the next cycle; escalate if it persists more than 24 h.</td>
+</tr>
+<tr>
+<td><code>HOME_NOT_IN_CLUSTER</code></td>
+<td>Info</td>
+<td>Home server is not one of the 4 members</td>
+<td>Expected only for users homed elsewhere. If unexpected, fix <code>HomeServers</code> or the mapping before the next batch.</td>
+</tr>
+<tr>
+<td><code>UNVERIFIED</code></td>
+<td>Info</td>
+<td>A member had no list</td>
+<td>Collect the missing list (R1) and run again.</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>States that appear in agent 13's plan (4.6.1 DRAFT), not in the report:</strong></p>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>13 state</th>
+<th>Meaning</th>
+<th>Action</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>HOME_MISSING_COPY_ELSEWHERE</code> / <code>MANUAL</code></td>
+<td>13 found a surviving copy on another member and will not create one</td>
+<td>Follow the <code>HOME_MISSING_COPY_ELSEWHERE</code> row above.</td>
+</tr>
+<tr>
+<td><code>MEMBER_UNREACHABLE</code> / <code>MANUAL</code></td>
+<td>Home copy missing and at least one member did not answer</td>
+<td>Bring the member back (<code>show cluster</code>), then run 13 again. Never force a create while a member is down.</td>
+</tr>
+<tr>
+<td><code>SERVER_UNREACHABLE</code> / <code>MANUAL</code></td>
+<td>The home server itself did not answer</td>
+<td>Fix the server, then run again.</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Orphans (<code>3_orphans.csv</code>):</strong>
+- <strong>SizeMB under 1</strong> → leftover from a failed run. Verify, then delete with AdminP <strong>after approval</strong>.
+- <strong>Has data</strong> → a deleted or renamed user, or a path typo. Find the owner (title, ACL, last modified) <strong>before</strong> anything else.</p>
+<p><strong>Never delete a file with data without written sign-off from the mail owner and change approval.</strong> An orphan that also appears in <code>AlsoOn</code> on other members is one replica set: handle it as one item.</p>
+<h3 id="r4-verify-and-close">R4 - Verify and close</h3>
+<ol>
+<li>Re-run R1 (fresh lists on all four) and R2.</li>
+<li>Exit criteria:
+   - <code>2_exceptions.csv</code> holds no Critical or High rows.
+   - Coverage is 100 % on all four members (excluding agreed exceptions).
+   - Agent 13 <code>DryRun=1, RecoverCheckReplicas=1</code> reports nothing to do.</li>
+<li>Keep as evidence: the final <code>CLUSTER_&lt;time&gt;</code> folder, the 13 plan CSV and the change ticket.</li>
+<li>Set <code>DryRun=1</code> and <code>RecoverCheckReplicas=0</code> again. Remove <code>RecoverMaxCreates</code> if you set it.</li>
+</ol>
+<hr />
+<h2 id="4-data-handling">4. Data handling</h2>
+<p>The report files contain user names and mail file paths. Store them in the restricted <code>C:\BulkReg\reconcile\</code> folder and delete the copied lists from the RHEL servers' working directories after use. Do not e-mail them outside the admin team. Apply <code>AuditFolderRetentionDays</code> to them like other audit output.</p>
+<h2 id="5-open-follow-ups">5. Open follow-ups</h2>
+<ul>
+<li><strong>Build and pilot the 4.6.1 DRAFT</strong> (F1, F1b): in Designer paste <code>BulkRegAgents</code> and <code>BulkRegRecover</code>, recompile all LotusScript, re-sign. Pilot on 2–3 test users:
+  1. Remove a test user's home copy while a DR replica stays. 08 and 13 must report <code>HOME_MISSING_COPY_ELSEWHERE</code> and create nothing.
+  2. Stop one DR server (test window) with a test user whose mail file is missing everywhere. 08 must skip and 13 must plan <code>MEMBER_UNREACHABLE</code>; nothing is created.
+  3. With all members up, a user missing everywhere is created and replicas are requested as before.
+  Then bump the release (<code>VERSION</code>, <code>BR_VERSION</code>, agent headers, CHANGELOG).</li>
+<li><strong>Run the listing script once on RHEL</strong> and compare its count with <code>find -L /local/notesdata/mail* -maxdepth 1 -iname "*.nsf" | wc -l</code> before relying on it.</li>
+<li>Optional: agent 09 could add a <code>ReplicaCoverage</code> column from the inventories it already loads for every member.</li>
+<li>Optional: F4, report a different-path replica in the <code>REPLICAS_OK</code> text (touches <code>BulkRegCommon</code>).</li>
+</ul>
+<footer>BulkReg 4.6.0 &middot; Runbook: cluster reconciliation &middot; generated from <code>RUNBOOK-cluster-reconciliation.md</code> by <code>scripts/build_docs_html.py</code>. Edit the Markdown file and rebuild. Contains internal procedures: keep on approved internal storage.</footer>
+</main>
+</div>
+<script>
+(function(){
+  // copy buttons on every code block
+  document.querySelectorAll('.cb').forEach(function(box){
+    var b=document.createElement('button'); b.type='button'; b.className='cp'; b.textContent='Copy';
+    b.addEventListener('click',function(){
+      var t=box.querySelector('code').innerText;
+      var done=function(){b.textContent='Copied'; b.classList.add('ok'); setTimeout(function(){b.textContent='Copy'; b.classList.remove('ok');},1600);};
+      if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(done,fallback);} else {fallback();}
+      function fallback(){var a=document.createElement('textarea'); a.value=t; document.body.appendChild(a); a.select(); try{document.execCommand('copy'); done();}catch(e){b.textContent='Select + Ctrl+C';} document.body.removeChild(a);}
+    });
+    box.insertBefore(b,box.firstChild);
+  });
+  // contents: filter + current section
+  var toc=document.querySelector('nav.toc'), q=toc.querySelector('input'), links=[].slice.call(toc.querySelectorAll('li a[href^="#"]'));
+  q.addEventListener('input',function(){var v=q.value.toLowerCase(); links.forEach(function(a){a.parentNode.style.display=(!v||a.textContent.toLowerCase().indexOf(v)>-1)?'':'none';});});
+  var map={}; links.forEach(function(a){map[a.getAttribute('href').slice(1)]=a;});
+  if('IntersectionObserver' in window){
+    var io=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting){links.forEach(function(a){a.classList.remove('on');}); var a=map[e.target.id]; if(a){a.classList.add('on');}}});},{rootMargin:'0px 0px -75% 0px'});
+    document.querySelectorAll('main h2[id],main h3[id]').forEach(function(h){io.observe(h);});
+  }
+  var m=document.querySelector('.menu'); if(m){m.addEventListener('click',function(){toc.classList.toggle('closed');}); if(window.innerWidth<=860){toc.classList.add('closed');}}
+  var pr=document.getElementById('print'); if(pr){pr.addEventListener('click',function(){document.querySelectorAll('details.script').forEach(function(d){d.open=true;}); window.print();});}
+})();
+</script>
+</body>
+</html>

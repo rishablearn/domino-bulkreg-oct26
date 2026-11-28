@@ -1,5 +1,5 @@
 '=====================================================================
-' Script Library : BulkRegAgents            Version 4.6.1 DRAFT (F1 fix in BR_RepairOne - not compiled, not run against Domino)
+' Script Library : BulkRegAgents            Version 4.6.0 + 4.6.1 DRAFT changes (F1: BR_RepairOne, BR_ReplicaServersDown - not compiled, not run against Domino)
 ' Purpose        : The code of the BulkReg agents (00 - 11). Each agent in bulkreg.nsf
 '                  only calls one Sub of this library:
 '                    BulkReg\00 - Set Up Log Database            -> BR_RunSetupLog
@@ -1715,6 +1715,7 @@ Sub BR_RunRepairMail()
 	Dim res As String, summary As String, stopReason As String
 
 	If Not BR_Init("RepairMail") Then Exit Sub
+	Erase gSrvOK                                   ' 4.6.1: fresh reachability per run (BR_RepairOne asks every cluster member)
 	If CfgB("DryRun", True) Then gMode = "DRYRUN" Else gMode = "LIVE"
 	maxConsec = CfgL("MaxConsecutiveErrors", 5)
 	pauseMs = CfgL("PauseMs", 500)
@@ -2079,6 +2080,18 @@ Function BR_RepairOne(doc As NotesDocument, nid As String, kind As String, check
 		BR_RepairOne = "SKIP:elsewhere"
 		Exit Function
 	End If
+	' 4.6.1: "no copy anywhere" is only proven when every member answered (BR_MailFileExists returns False for a
+	' server that does not answer). A member that is down may hold the only surviving replica: do not create.
+	via = BR_ReplicaServersDown(u, gSrvOK)
+	If via <> "" Then
+		u.MailFileStatus = "MEMBER_UNREACHABLE"
+		u.ReplicaStatus = "NOT_REQUESTED (" & via & " does not answer)"
+		Call BR_Audit(u, gMode, "REPAIR_MAIL", "SKIPPED", BR_Elapsed(t0), note & "MEMBER_UNREACHABLE: missing on " & srv & "; cluster member(s) " & via & _
+		" do not answer, so a surviving replica cannot be ruled out - NOT created. Run again when every member is up.")
+		BR_Log LVL_WARN, "SKIP create " & srv & "!!" & u.MailFile & " : cluster member(s) not answering: " & via
+		BR_RepairOne = "SKIP:member_down"
+		Exit Function
+	End If
 	u.MailFileStatus = "MAILFILE_MISSING"
 	If gMode = "DRYRUN" Then
 		u.ReplicaStatus = BR_IIfStr(cr = "", "NONE", "WOULD_REQUEST " & BR_ListCount(cr) & " (" & cr & ")")
@@ -2123,6 +2136,22 @@ ErrH:
 	BR_Log LVL_ERROR, "Repair mail FAILED " & u.FullNameBefore & " : " & Error$ & " (line " & Erl & ")"
 	BR_RepairOne = "FAIL:error"
 	Exit Function
+End Function
+
+' (4.6.1) Members of u.ClusterReplicas that do not answer now, comma separated ("" = all answer, or no cluster).
+' Used before a mail file is created: "no copy on any member" is only proven when every member answered.
+' cache = the caller's reachability cache (erase it at the start of each run).
+Function BR_ReplicaServersDown(u As BRUser, cache List As String) As String
+	Dim lst As Variant, i As Integer, s As String, dn As String
+	If Trim$(u.ClusterReplicas) = "" Then Exit Function
+	lst = Split(u.ClusterReplicas, ",")
+	For i = 0 To UBound(lst)
+		s = Trim$(CStr(lst(i)))
+		If s <> "" Then
+			If Not BR_HomeServerOK(s, cache) Then dn = dn & BR_IIfStr(dn = "", "", ",") & s
+		End If
+	Next
+	BR_ReplicaServersDown = dn
 End Function
 
 ' Creates the mail file from the template. The template database is opened ONCE per server/template and

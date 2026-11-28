@@ -27,6 +27,7 @@ DOCS = [
     ("GUIDE-reconcile-duplicates.md", "docs/BulkReg_Guide_Reconcile_Duplicates.html", "Guide: reconcile and duplicates"),
     ("DEPLOY-4.6.0.md", "docs/BulkReg_Deploy_4.6.0.html", "Deployment steps 4.6.0"),
     ("SOP-recover-failed-users.md", "docs/BulkReg_SOP_Recover_Failed_Users.html", "SOP: recover failed users"),
+    ("RUNBOOK-cluster-reconciliation.md", "docs/BulkReg_Runbook_Cluster_Reconciliation.html", "Runbook: cluster reconciliation"),
 ]
 LINKS = {  # file names mentioned in the text -> the HTML version next to it
     "PLAYBOOK-post-deploy-4.5.0.md": "BulkReg_PostDeploy_Playbook_4.5.0.html",
@@ -35,6 +36,7 @@ LINKS = {  # file names mentioned in the text -> the HTML version next to it
     "GUIDE-reconcile-duplicates.md": "BulkReg_Guide_Reconcile_Duplicates.html",
     "DEPLOY-4.6.0.md": "BulkReg_Deploy_4.6.0.html",
     "SOP-recover-failed-users.md": "BulkReg_SOP_Recover_Failed_Users.html",
+    "RUNBOOK-cluster-reconciliation.md": "BulkReg_Runbook_Cluster_Reconciliation.html",
 }
 
 CSS = """
