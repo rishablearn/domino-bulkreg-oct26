@@ -1,5 +1,5 @@
 '=====================================================================
-' Script Library : BulkRegAgents            Version 4.6.0
+' Script Library : BulkRegAgents            Version 4.6.1 DRAFT (F1 fix in BR_RepairOne - not compiled, not run against Domino)
 ' Purpose        : The code of the BulkReg agents (00 - 11). Each agent in bulkreg.nsf
 '                  only calls one Sub of this library:
 '                    BulkReg\00 - Set Up Log Database            -> BR_RunSetupLog
@@ -1976,7 +1976,7 @@ End Sub
 ' Never deletes a mail file that holds documents; never overwrites an existing file.
 Function BR_RepairOne(doc As NotesDocument, nid As String, kind As String, checkExisting As Long) As String
 	Dim u As BRUser, t0 As Double, srv As String, cr As String, tRes As String, aRes As String, note As String
-	Dim health As String, sdb As NotesDatabase, existed As Boolean, fixed As Boolean
+	Dim health As String, sdb As NotesDatabase, existed As Boolean, fixed As Boolean, via As String
 	t0 = Timer
 	On Error GoTo ErrH
 	If doc Is Nothing Then
@@ -2067,6 +2067,18 @@ Function BR_RepairOne(doc As NotesDocument, nid As String, kind As String, check
 	' ---- the mail file does not exist: create it ----
 	cr = BR_ReplicaServers(srv, "")
 	u.ClusterReplicas = cr
+	' 4.6.1: missing at home - does another cluster member (DC2/DR1/DR2) still hold a replica? A new file at the same path
+	' would get a NEW replica ID: AdminP replica requests then fail and the mail is split. Never create in that case.
+	via = BR_MailFileExistsAny(u)
+	If via <> "" Then
+		u.MailFileStatus = "HOME_MISSING_COPY_ELSEWHERE"
+		u.ReplicaStatus = "NOT_REQUESTED (copy exists on " & via & ")"
+		Call BR_Audit(u, gMode, "REPAIR_MAIL", "SKIPPED", BR_Elapsed(t0), note & "HOME_MISSING_COPY_ELSEWHERE: missing on " & srv & " but exists on " & via & _
+		" - NOT created (a new file would get a new replica ID). Create a replica from " & via & " back to " & srv & " (RUNBOOK-cluster-reconciliation F1)")
+		BR_Log LVL_WARN, "SKIP create " & srv & "!!" & u.MailFile & " : a replica exists on " & via
+		BR_RepairOne = "SKIP:elsewhere"
+		Exit Function
+	End If
 	u.MailFileStatus = "MAILFILE_MISSING"
 	If gMode = "DRYRUN" Then
 		u.ReplicaStatus = BR_IIfStr(cr = "", "NONE", "WOULD_REQUEST " & BR_ListCount(cr) & " (" & cr & ")")

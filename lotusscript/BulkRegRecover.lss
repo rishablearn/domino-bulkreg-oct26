@@ -1,5 +1,5 @@
 '=====================================================================
-' Script Library : BulkRegRecover           Version 4.6.0
+' Script Library : BulkRegRecover           Version 4.6.1 DRAFT (F1 fix in BRR_Classify / BRR_CreateOne - not compiled, not run against Domino)
 ' Purpose        : Agent  BulkReg\13 - Recover Users  ->  BR_RunRecover
 '                  ONE agent that checks every user against the Domino Directory (single source of truth) and the
 '                  mail servers, and repairs what is wrong, in this order:
@@ -28,6 +28,7 @@
 '   MAIL_MISSING -> CREATE_MAIL      EMPTY_SHELL -> REPLACE_SHELL (RepairRemoveEmptyShells=1, BulkReg mail folder only)
 '   DUPLICATE -> REMOVE_DUPLICATE    BLOCKED_STALE_BATCH -> CLOSE_BATCH
 '   READY_FOR_02 -> REGISTER (02 + 03)   ACL_TITLE_OFF -> FIX_ACL_TITLE   REPLICAS_MISSING -> REQUEST_REPLICAS
+'   HOME_MISSING_COPY_ELSEWHERE -> MANUAL (4.6.1: home copy gone, a replica survives on another cluster member: never created)
 '   everything else -> MANUAL with the reason in Detail
 ' Several machines: PartitionCount / PartitionIndex (4.5.0) + a guard in the central log database (RecoverGuard=1).
 ' Idempotent: the plan is rebuilt from the directory each run; after a stop, hang or crash simply run it again.
@@ -508,8 +509,20 @@ Function BRR_Classify(doc As NotesDocument, act As String, detail As String, kee
 		present = BR_MailFileExists(srv, mf)
 	End If
 	If Not present Then
+		' 4.6.1: the home copy is gone - is there a replica on another cluster member (DC2/DR1/DR2)? Creating a new file
+		' here would give it a NEW replica ID at the same path: AdminP replica requests then fail and the mail is split.
+		' Never create in that case; a person restores the home copy from the surviving replica (runbook F1).
+		u.HomeServer = srv: u.MailFile = mf
+		u.ClusterReplicas = BR_ReplicaServers(srv, "")
+		via = BR_MailFileExistsAny(u)
+		If via <> "" Then
+			BRR_Classify = "HOME_MISSING_COPY_ELSEWHERE": act = "MANUAL"
+			detail = "Mail file " & srv & "!!" & mf & " is missing on the home server but exists on " & via & _
+			": NOT created (a new file would get a new replica ID). Create a replica from " & via & " back to " & srv & " - see RUNBOOK-cluster-reconciliation F1"
+			Exit Function
+		End If
 		BRR_Classify = "MAIL_MISSING": act = "CREATE_MAIL"
-		detail = "Mail file " & srv & "!!" & mf & " does not exist"
+		detail = "Mail file " & srv & "!!" & mf & " does not exist" & BR_IIfStr(u.ClusterReplicas = "", "", " (not on " & u.ClusterReplicas & " either)")
 		Exit Function
 	End If
 
@@ -719,7 +732,7 @@ End Function
 ' Never overwrites: the existence is confirmed again right before the create.
 ' ---------------------------------------------------------------------
 Function BRR_CreateOne(doc As NotesDocument, nid As String) As String
-	Dim u As BRUser, t0 As Double, t1 As Double, srv As String, tRes As String, aRes As String, cr As String
+	Dim u As BRUser, t0 As Double, t1 As Double, srv As String, tRes As String, aRes As String, cr As String, via As String
 	t0 = Timer
 	On Error GoTo ErrH
 	If doc Is Nothing Then
@@ -743,9 +756,20 @@ Function BRR_CreateOne(doc As NotesDocument, nid As String) As String
 		BRR_CreateOne = "EXISTS"
 		Exit Function
 	End If
-	gRecSecExists = BR_Elapsed(t1)
 	cr = BR_ReplicaServers(srv, "")
 	u.ClusterReplicas = cr
+	' 4.6.1: missing at home - confirmed again on the other cluster members right before the create (the plan may be old)
+	via = BR_MailFileExistsAny(u)
+	gRecSecExists = BR_Elapsed(t1)
+	If via <> "" Then
+		u.MailFileStatus = "HOME_MISSING_COPY_ELSEWHERE"
+		u.ReplicaStatus = "NOT_REQUESTED (copy exists on " & via & ")"
+		Call BR_Audit(u, gMode, "RECOVER_MAIL", "SKIPPED", BR_Elapsed(t0), "HOME_MISSING_COPY_ELSEWHERE: missing on " & srv & " but exists on " & via & _
+		" - NOT created (a new file would get a new replica ID). Create a replica from " & via & " back to " & srv & " (RUNBOOK-cluster-reconciliation F1)")
+		BR_Log LVL_WARN, "SKIP create " & srv & "!!" & u.MailFile & " : a replica exists on " & via
+		BRR_CreateOne = "SKIP:elsewhere"
+		Exit Function
+	End If
 	u.MailFileStatus = "MAILFILE_MISSING"
 
 	t1 = Timer
