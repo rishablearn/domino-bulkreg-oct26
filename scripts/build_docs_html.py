@@ -28,6 +28,8 @@ DOCS = [
     ("DEPLOY-4.6.0.md", "docs/BulkReg_Deploy_4.6.0.html", "Deployment steps 4.6.0"),
     ("SOP-recover-failed-users.md", "docs/BulkReg_SOP_Recover_Failed_Users.html", "SOP: recover failed users"),
     ("RUNBOOK-cluster-reconciliation.md", "docs/BulkReg_Runbook_Cluster_Reconciliation.html", "Runbook: cluster reconciliation"),
+    ("RUNBOOK-1-check-reconcile-repair.md", "docs/BulkReg_Runbook_1_Check_Reconcile_Repair.html", "Runbook 1: check, reconcile, repair"),
+    ("RUNBOOK-2-daily-operations.md", "docs/BulkReg_Runbook_2_Daily_Operations.html", "Runbook 2: daily operations"),
 ]
 LINKS = {  # file names mentioned in the text -> the HTML version next to it
     "PLAYBOOK-post-deploy-4.5.0.md": "BulkReg_PostDeploy_Playbook_4.5.0.html",
@@ -37,6 +39,8 @@ LINKS = {  # file names mentioned in the text -> the HTML version next to it
     "DEPLOY-4.6.0.md": "BulkReg_Deploy_4.6.0.html",
     "SOP-recover-failed-users.md": "BulkReg_SOP_Recover_Failed_Users.html",
     "RUNBOOK-cluster-reconciliation.md": "BulkReg_Runbook_Cluster_Reconciliation.html",
+    "RUNBOOK-1-check-reconcile-repair.md": "BulkReg_Runbook_1_Check_Reconcile_Repair.html",
+    "RUNBOOK-2-daily-operations.md": "BulkReg_Runbook_2_Daily_Operations.html",
 }
 
 CSS = """

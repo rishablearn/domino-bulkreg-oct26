@@ -1,0 +1,179 @@
+# RUNBOOK 1: Check, reconcile and repair (in sequence)
+
+Applies to BulkReg **4.6.0** (+ the 4.6.1 DRAFT changes in `BulkRegAgents` / `BulkRegRecover`). Environment: one mail cluster of 4 RHEL servers (DC1, DC2 = home servers; DR1, DR2 = replicas), agents run from the Windows Domino Administrator client.
+
+Use this runbook when something is wrong or unknown: after a failed or stopped run, after a merge of machines, before an audit, or when the weekly check (Runbook 2, W1) shows gaps. For normal daily registration use **`RUNBOOK-2-daily-operations.md`**.
+
+> **Not yet run against production.** Agents 12, 13, 14 and the 4.6.1 DRAFT changes have not been compiled or piloted. The report script was tested on synthetic data only. Pilot every live step on 2–3 test users first.
+
+**Golden rules**
+
+1. **Always in this order:** Prepare → Check (read-only) → Decide → Repair (most severe first) → Verify. Do not skip ahead.
+2. **`DryRun=1` all the time.** Switch to `DryRun=0` only for one live step, then straight back to `1`.
+3. **Dry run first, read the plan, then live.** Every live agent asks you to type a word (`REMOVE`, `RECOVER`, `REPAIR`, the batch ID, `DELETEUSERS`). If the plan surprises you, stop.
+4. **Never create a mail file while any cluster member is down.** Never delete a file that holds data without written sign-off.
+5. **Stop cleanly:** `scripts\windows\bulkreg.cmd Stop` (creates `STOP.txt`). Suspected security incident: create `STOP.txt` and call the Domino / security owner. Do not fix it yourself.
+
+**Detail for every status and tool:** `RUNBOOK-cluster-reconciliation.md` (cluster), `SOP-recover-failed-users.md` (13), `GUIDE-reconcile-duplicates.md` (12), `SOP-delete-failed-users.md` (14).
+
+---
+
+## Overview
+
+| Phase | Steps | Changes anything? | Time (rough) |
+|---|---|---|---|
+| **A. Prepare** | A1–A6 | No | 30 min |
+| **B. Check** | B1–B7 | No | 1–2 h |
+| **C. Decide** | C1–C3 | No | 30 min + approvals |
+| **D. Repair** | D1–D9 | **Yes**, in a change window | depends on counts |
+| **E. Verify and close** | E1–E5 | No | 1–2 h |
+
+Record every count in the change ticket as you go (table in E4).
+
+---
+
+## A. Prepare (read-only)
+
+| # | Do | Done when |
+|---|---|---|
+| A1 | Confirm **no BulkReg agent is running** on any machine (check the log database view *Runs by date*). | No run in state RUNNING |
+| A2 | On the workstation: `scripts\windows\bulkreg.cmd Check` and `scripts\windows\bulkreg.cmd Unstop` (only if a `STOP.txt` from an earlier stop is no longer needed). | Check passes, no `STOP.txt` |
+| A3 | Open the **live** `C:\BulkReg\config\bulkreg.ini` and confirm: `DryRun=1`; `MailClusterServers` = all **4** members (exact Domino names); `HomeServers` = the 2 DC servers only; `ServerOS=LINUX`; `ServerDataDir=/local/notesdata`; `MailTemplate` set; no `<PLACEHOLDER>`. | All confirmed |
+| A4 | On a DC server console: `show cluster`. | All 4 members listed and reachable |
+| A5 | **Backups:** `names.nsf` (fresh) and the folder `C:\BulkReg\`. | Backup IDs in the ticket |
+| A6 | Copy `scripts/linux/bulkreg_list_mailfiles.sh` to each of the 4 RHEL servers, `chmod 755`. | Script on all 4 |
+
+---
+
+## B. Check (read-only)
+
+| # | Do | Output |
+|---|---|---|
+| B1 | Run **01 - Preflight Check**. | 0 environment errors. Fix any error before going on. |
+| B2 | Run **11 - Batch Manager**, leave the action empty. For every batch that is **not** `DONE_COMPLETE`, run 11 again with `RECOVER <batch id>`. | `BATCH-…` report + `RECOVER_<id>_<run>.csv` per open/stopped batch |
+| B3 | **On each RHEL server**, as the Domino OS user, all four within one hour:<br>`sudo -u notes ./bulkreg_list_mailfiles.sh /local/notesdata "<server name as in MailClusterServers>"`<br>Copy the 4 CSV files to `C:\BulkReg\maillists\`. | 4 × `maillist_<server>_<time>.csv`, ~5,000 files each |
+| B4 | Run **09 - Reconcile** (expected-users prompt empty, or your master list). | `RECON_<run>_summary.txt`, `_all`, `_gaps`, `_duplicates`, `_duplicate_ids`, `_missing_mail`, `_orphan_mail` |
+| B5 | Run the **cluster report** on the workstation (one line):<br>`powershell -ExecutionPolicy Bypass -File C:\BulkReg\kit\scripts\windows\BulkReg_ClusterReconcile.ps1 -ReconAll C:\BulkReg\reconcile\RECON_<run>_all.csv -MailListDir C:\BulkReg\maillists -DCServers "<DC1>,<DC2>" -DRServers "<DR1>,<DR2>"` | `CLUSTER_<time>\report.html`, `2_exceptions.csv`, `3_orphans.csv`, `4_server_summary.csv` |
+| B6 | In `bulkreg.ini` set `RecoverCheckReplicas=1` (keep `DryRun=1`). Run **13 - Recover Users**. | `RECOVER_<run>_plan.csv` (replica-ID proof) |
+| B7 | Read the **WARNINGS** in `report.html`. Old or missing list, or a whole server showing everything missing → fix the list (B3) and repeat B5. | Report trusted |
+
+---
+
+## C. Decide (read-only)
+
+**C1. Sort every problem into one repair step.** Use this table; work top to bottom.
+
+| Where you see it | Value | Goes to |
+|---|---|---|
+| 11 `RECOVER` | `NOT_REGISTERED`, batch `OPEN` / `STOPPED` / `DONE_INCOMPLETE` | **D1** |
+| Cluster report / 13 plan | `MEMBER_UNREACHABLE`, `SERVER_UNREACHABLE` | **D2** (fix first, then re-run B) |
+| Cluster report | `NO_MAIL_ITEM` | **D3** |
+| Cluster report / 13 plan | `HOME_MISSING_COPY_ELSEWHERE` | **D3** |
+| 09 `_duplicates.csv` | `DO_NOT_REGISTER` | **D4** |
+| 09 `_duplicates.csv` / `_duplicate_ids.csv` | `REVIEW`, `IDFILE_*`, `VAULT_UNREGISTERED` | **D4** (manual, Domino owner) |
+| Cluster report | `HOME_SHELL` | **D5** |
+| Cluster report / 13 plan | `MISSING_EVERYWHERE`, `CREATE_MAIL` | **D6** |
+| Cluster report / 13 plan | `NO_DR_COPY`, `REPLICA_MISSING`, `REQUEST_REPLICAS` | **D7** |
+| Cluster report | `REPLICA_SIZE_DRIFT` | **D7** (wait one replication cycle first) |
+| 09 `_gaps.csv` / 13 plan | not registered, ready for 02 | **D8** |
+| You decide the user must go | failed, unwanted, unregistered | **D9** (optional) |
+| `3_orphans.csv` | file nobody owns | **D9** (optional) |
+
+**C2. Stop and escalate** if any of these is true:
+- Agent 13's plan and the cluster report disagree for the same user.
+- More than a handful of users are `HOME_MISSING_COPY_ELSEWHERE` or `MISSING_EVERYWHERE` with previous mail (data loss: raise a **restore from backup** ticket before creating empty files).
+- Vault inconsistencies across many users, unexpected IDs or certificates.
+
+**C3. Get approvals** in the ticket: change window for D; business owner sign-off for D4 (removals) and D9 (deletions), with name and date.
+
+---
+
+## D. Repair (change window, most severe first)
+
+Before each live step: `DryRun=0`. After it: `DryRun=1` (`bulkreg.cmd DryRun Off` / `DryRun On`). If Notes slows down or hangs, close it completely, reopen, and run the same agent again: every agent resumes.
+
+### D1. Close or resume stuck batches (agent 11)
+Open or stopped batches block 02, 12 and 14 for their users.
+1. For each batch from B2, choose one action in **11 - Batch Manager**:
+   - `RESUME <id>` → then run **03 - Register Batch** on that batch (registered users are skipped), **or**
+   - `REMAINDER <id>` → writes a new batch with only the unregistered rows; review it and register it in D8, **or**
+   - `CLOSE <id>` → marks it done without registering the rest (users become free for 02).
+2. Type `YES` when asked.
+3. Check: 11 (empty action) shows no `OPEN` or `STOPPED` batch you did not intend.
+
+### D2. Bring every cluster member back
+1. `show cluster` on a DC console. Restart or fix any member that does not answer.
+2. **Do not run 08 or 13 live until all four answer.** Then repeat B3–B6 so the plan reflects the healthy cluster.
+
+### D3. Manual fixes (one user at a time, Domino Administrator)
+**`NO_MAIL_ITEM`:**
+1. Decide the correct home server and path (`mail<N>/<shortname>.nsf`).
+2. Set `MailServer` and `MailFile` in the Person document.
+3. The user is then handled by D6.
+
+**`HOME_MISSING_COPY_ELSEWHERE`** (home copy gone, another member still has it, see `CopyFoundOn`). Do this **before** D6, so 08/13 never create an empty file over a lost one:
+1. Open the surviving copy; confirm it is the user's (title, ACL, recent mail).
+2. On the home server, Files tab: confirm the path is really empty.
+3. Files tab on the surviving server → select the database → **Database > Create Replica(s)** → home server, **same path**, copy ACL. (Or point `MailServer` at the surviving member if it should become home.)
+4. Wait for the replica to finish; check its size.
+
+### D4. Duplicates (agent 12)
+1. `bulkreg.ini`: `DuplicateDeleteMethod=ADMINP`, `DuplicateMustMatch=name,short,inet,first,last`, `DuplicateMaxDelete=25`.
+2. `DryRun=1`, run **12 - Remove Duplicates**, input `RECON_<run>_duplicates.csv`. Read `DEDUP_DRYRUN_<run>.csv`.
+3. Business owner approves the `WOULD_REMOVE` rows (C3).
+4. `DryRun=0`, run 12, type `REMOVE`. `DryRun=1`.
+5. Repeat 2–4 until no `WOULD_REMOVE` is left (25 per run).
+6. `SKIP_*` rows and `REVIEW` / `IDFILE_*` rows: manual decision by the Domino owner (see `GUIDE-reconcile-duplicates.md`).
+7. Wait for AdminP (Administration Requests database), then run **09 - Reconcile** again.
+
+### D5. Cut-off mail files (`HOME_SHELL`)
+1. Make sure the file is not still being copied (size growing, AdminP request pending).
+2. If another member holds a full copy (`_MB` columns), treat it as D3 `HOME_MISSING_COPY_ELSEWHERE`. Do not replace.
+3. Otherwise set `RepairRemoveEmptyShells=1` for the D6 run (only files with no data in BulkReg mail folders are replaced). Set it back to `0` after D6.
+
+### D6. Create missing mail files (agent 13)
+Precondition: D2 done (all 4 members up), D3 done, `MailTemplate` set.
+1. `DryRun=1`, `RecoverCheckReplicas=1`, run **13 - Recover Users**. Read `RECOVER_<run>_plan.csv`. `Include=Y` rows will be fixed; `MANUAL` rows go back to C1.
+2. **Pilot:** add `RecoverMaxCreates=10`, `DryRun=0`, run 13, type `RECOVER`. Open 2–3 of the new mail files (title, ACL, owner).
+3. Remove `RecoverMaxCreates`. Run 13 live again. It stops by itself after 250 files or 60 minutes: **close Notes, reopen, run 13 again** until it says nothing to do.
+4. `DryRun=1`.
+
+### D7. Missing replicas on DC/DR members
+1. Agent 13 in D6 already requested them (`RecoverCheckReplicas=1`). If you skipped D6: `DryRun=1` run 13 → plan shows `REQUEST_REPLICAS` → `DryRun=0`, run 13, type `RECOVER` → `DryRun=1`.
+2. On each receiving server console: `tell adminp process all`.
+3. Watch the Administration Requests database for errors (disk space, ACL).
+4. `REPLICA_SIZE_DRIFT` only: wait one replication cycle; if still there, `replicate <server> <path>` from the console. Escalate after 24 h.
+
+### D8. Register users still not registered
+Follow **Runbook 2, steps R1–R11** (01 → 02 → review → 03 dry → 03 live → 08 dry → 08 live → 04 → passwords) for the users 13 reported as ready for 02, and for `REMAINDER` batches from D1.
+
+### D9. Optional: delete failed users and orphan files
+Only with written business-owner approval and a fresh `names.nsf` backup.
+- **Failed, unregistered users:** follow `SOP-delete-failed-users.md` (agent 14: CSV with `NoteID`, `Include`; dry run; `DeleteUserMaxPerRun=5`; live, type `DELETEUSERS`).
+- **Orphan files** (`3_orphans.csv`): under 1 MB → delete through AdminP after approval. With data → find the owner first (title, ACL, last modified). An orphan listed on several members (`AlsoOn`) is one replica set: handle it once.
+
+---
+
+## E. Verify and close (read-only)
+
+| # | Do | Pass when |
+|---|---|---|
+| E1 | Repeat **B3, B4, B5** (fresh lists on all 4 servers, 09, cluster report). | `2_exceptions.csv` has **no Critical or High rows**; coverage **100 %** on all 4 members (agreed exceptions excepted) |
+| E2 | `DryRun=1`, run **13 - Recover Users**. | "Nothing for this agent to do" |
+| E3 | Run **04 - Verify Registration and Vault** for every batch touched in D1/D8. | `REGISTERED`, `IN_VAULT`, `MAILFILE_OK`, `REPLICAS_OK` |
+| E4 | Fill the ticket: | see table below |
+| E5 | Reset `bulkreg.ini`: `DryRun=1`, `RecoverCheckReplicas=0`, `RepairRemoveEmptyShells=0`, remove `RecoverMaxCreates` and `DeleteUserMaxPerRun` if you added them. `bulkreg.cmd Unstop`. Delete the mail lists from the RHEL working directories. | ini back to normal |
+
+**Ticket record (E4):**
+
+| Count | Before (B) | After (E) |
+|---|---|---|
+| Registered users (09) | | |
+| Not registered (09 `_gaps`) | | |
+| Duplicates `DO_NOT_REGISTER` | | |
+| Coverage DC1 / DC2 / DR1 / DR2 (%) | | |
+| Critical / High exceptions | | |
+| Orphans | | |
+| Open or stopped batches | | |
+
+Keep as evidence in `C:\BulkReg\reconcile\` (restricted): the final `CLUSTER_<time>` folder, the 13 plan, the 12/14 dry-run and live CSVs, the approvals. These files hold user names: do not e-mail them outside the admin team.

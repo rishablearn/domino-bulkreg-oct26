@@ -1,0 +1,515 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BulkReg Runbook 1: check, reconcile, repair 4.6.0</title>
+<style>
+:root{
+  --bg:#F7F7FC; --surface:#FFFFFF; --fg:#14142B; --muted:#5B6275; --line:#DCE6F0;
+  --teal:#17707F; --teal2:#2EC0CB; --blue:#0F5FDC; --thead:#17707F; --thead-fg:#FFFFFF; --alt:#F4F7FA;
+  --code-bg:#ECF3F8; --code-fg:#0B3D7A; --note-bg:#E8F6F7; --warn-bg:#FFF4E0; --warn:#9A5B00;
+  --band:linear-gradient(135deg,#0B1D3A 0%,#17707F 55%,#2EC0CB 100%);
+  --font:Arial,"Helvetica Neue",Helvetica,sans-serif; --mono:ui-monospace,Consolas,"SFMono-Regular",Menlo,monospace;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#0F141C; --surface:#161D27; --fg:#E7ECF3; --muted:#9AA6B8; --line:#2A3544;
+  --teal:#4FC3CF; --teal2:#36D6D9; --blue:#7FB0FF; --alt:#1A222E;
+  --code-bg:#1C2633; --code-fg:#9CC8FF; --note-bg:#132B30; --warn-bg:#2E2412; --warn:#F0B04A; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0F141C; --surface:#161D27; --fg:#E7ECF3; --muted:#9AA6B8; --line:#2A3544;
+  --teal:#4FC3CF; --teal2:#36D6D9; --blue:#7FB0FF; --alt:#1A222E;
+  --code-bg:#1C2633; --code-fg:#9CC8FF; --note-bg:#132B30; --warn-bg:#2E2412; --warn:#F0B04A; color-scheme:dark}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+body{background:var(--bg);color:var(--fg);font:15px/1.6 var(--font);margin:0}
+.band{background:var(--band);color:#fff;padding:28px 16px 26px}
+.band .in{max-width:1180px;margin:0 auto}
+.eyebrow{font-size:12px;letter-spacing:.12em;text-transform:uppercase;opacity:.85;font-weight:700}
+.band h1{font-size:clamp(26px,4vw,38px);line-height:1.15;margin:8px 0 8px;text-wrap:balance}
+.band p{margin:0;max-width:76ch;opacity:.94}
+.band a{color:#fff}
+.meta{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+.meta span{font-size:12.5px;border:1px solid rgba(255,255,255,.45);border-radius:20px;padding:3px 10px}
+.wrap{max-width:1180px;margin:0 auto;padding-inline:16px;display:grid;grid-template-columns:270px minmax(0,1fr);gap:40px}
+nav.toc{position:sticky;top:0;align-self:start;max-height:100vh;overflow:auto;padding-block:24px}
+.toc input{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:var(--fg);font:inherit;font-size:14px;margin-bottom:12px}
+.toc ul{list-style:none;margin:0;padding:0}
+.toc>ul>li{margin:2px 0}
+.toc a{display:block;color:var(--fg);text-decoration:none;font-size:13.5px;padding:4px 8px;border-radius:5px;border-left:3px solid transparent}
+.toc a:hover,.toc a:focus-visible{background:var(--alt);outline:none}
+.toc a.on{border-left-color:var(--teal2);color:var(--teal);font-weight:700}
+.toc li ul a{font-size:12.5px;color:var(--muted);padding-left:20px}
+.toc .other{margin-top:14px;font-size:13px}
+.toc .other a{display:inline;padding:0;border:0;color:var(--blue)}
+main{min-width:0;padding-block:24px 64px;max-width:900px}
+h2{font-size:24px;color:var(--teal);margin:34px 0 14px;padding-bottom:8px;border-bottom:2px solid var(--teal2);text-wrap:balance;scroll-margin-top:12px}
+h3{font-size:18px;color:var(--teal);margin:26px 0 8px;scroll-margin-top:12px}
+h4{font-size:15px;color:var(--blue);margin:20px 0 6px}
+p,li{max-width:80ch}
+ul,ol{padding-left:22px}
+li{margin:4px 0}
+a{color:var(--blue)}
+code{font-family:var(--mono);font-size:.88em;background:var(--code-bg);color:var(--code-fg);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+.cb{margin:12px 0}
+pre{background:var(--code-bg);border:1px solid var(--line);border-radius:6px;padding:14px 16px;overflow-x:auto;font-size:12.5px;line-height:1.45;margin:0}
+pre code{background:none;padding:0;color:var(--fg);overflow-wrap:normal;white-space:pre}
+.cp{display:block;margin:0 0 4px auto;font:600 12px var(--font);background:var(--surface);color:var(--teal);border:1px solid var(--line);border-radius:5px;padding:3px 9px;cursor:pointer}
+.cp:hover,.cp:focus-visible{border-color:var(--teal2);outline:none}
+.cp.ok{color:#1A7F37;border-color:#1A7F37}
+details.script{border:1px solid var(--line);border-radius:6px;background:var(--surface);margin:12px 0}
+details.script>summary{cursor:pointer;padding:10px 14px;font-weight:700;color:var(--teal);list-style-position:inside}
+details.script>summary span{font-weight:400;color:var(--muted);font-size:12.5px;margin-left:8px}
+details.script .cb{margin:0;padding:0 10px 10px}
+.tw{overflow-x:auto;margin:10px 0 18px;border:1px solid var(--line);border-radius:6px}
+table{border-collapse:collapse;width:100%;font-size:13.5px;background:var(--surface)}
+th{background:var(--thead);color:var(--thead-fg);text-align:left;padding:8px 10px;font-weight:700}
+td{padding:7px 10px;border-top:1px solid var(--line);vertical-align:top}
+tbody tr:nth-child(even) td{background:var(--alt)}
+.call{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;padding:12px 14px;border-radius:6px;margin:14px 0;border-left:4px solid var(--teal2);background:var(--note-bg)}
+.call b.l{color:var(--teal);font-size:12px;text-transform:uppercase;letter-spacing:.08em;padding-top:2px}
+.call.warn{border-left-color:var(--warn);background:var(--warn-bg)}
+.call.warn b.l{color:var(--warn)}
+.call p{margin:0 0 6px}
+.call p:last-child{margin:0}
+.tools{display:flex;gap:8px;margin-top:16px}
+.tools button,.menu{font:inherit;font-size:13px;color:#fff;background:transparent;border:1px solid rgba(255,255,255,.6);border-radius:6px;padding:5px 12px;cursor:pointer}
+.menu{display:none}
+footer{color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);padding-top:14px;margin-top:30px;max-width:900px}
+@media (max-width:860px){
+  .wrap{grid-template-columns:minmax(0,1fr);gap:0}
+  nav.toc{position:static;max-height:none;padding-block:12px 0}
+  .menu{display:inline-block}
+  nav.toc.closed ul,nav.toc.closed input{display:none}
+}
+@media print{
+  .band{background:#fff;color:#000;padding:0 0 10px}.band *{color:#000!important;border-color:#999!important}
+  nav.toc,.tools,.cp,.menu{display:none!important}.wrap{display:block}
+  details.script{display:block}details.script>*{display:block}
+  pre{white-space:pre-wrap}h2{break-after:avoid}.tw,pre,.call{break-inside:avoid}
+}
+</style>
+</head>
+<body>
+<header class="band"><div class="in">
+  <div class="eyebrow">HCL Software &middot; BulkReg 4.6.0</div>
+  <h1>RUNBOOK 1: Check, reconcile and repair (in sequence)</h1>
+  <p>Applies to BulkReg <strong>4.6.0</strong> (+ the 4.6.1 DRAFT changes in <code>BulkRegAgents</code> / <code>BulkRegRecover</code>). Environment: one mail cluster of 4 RHEL servers (DC1, DC2 = home servers; DR1, DR2 = replicas), agents run from the Windows Domino Administrator client.</p>
+  <div class="meta"><span>Version 4.6.0</span><span>October 2026</span><span>Internal &ndash; confidential</span><span>Not yet tested against Domino</span></div>
+  <div class="tools"><button type="button" class="menu">Contents</button><button type="button" id="print">Print / save as PDF</button></div>
+</div></header>
+<div class="wrap">
+<nav class="toc" aria-label="Contents"><input type="search" placeholder="Filter contents" aria-label="Filter contents"><ul><li><a href="#overview">Overview</a></li><li><a href="#a-prepare-read-only">A. Prepare (read-only)</a></li><li><a href="#b-check-read-only">B. Check (read-only)</a></li><li><a href="#c-decide-read-only">C. Decide (read-only)</a></li><li><a href="#d-repair-change-window-most-severe-first">D. Repair (change window, most severe first)</a><ul><li><a href="#d1-close-or-resume-stuck-batches-agent-11">D1. Close or resume stuck batches (agent 11)</a></li><li><a href="#d2-bring-every-cluster-member-back">D2. Bring every cluster member back</a></li><li><a href="#d3-manual-fixes-one-user-at-a-time-domino-administrator">D3. Manual fixes (one user at a time, Domino Administrator)</a></li><li><a href="#d4-duplicates-agent-12">D4. Duplicates (agent 12)</a></li><li><a href="#d5-cut-off-mail-files-home_shell">D5. Cut-off mail files (HOME_SHELL)</a></li><li><a href="#d6-create-missing-mail-files-agent-13">D6. Create missing mail files (agent 13)</a></li><li><a href="#d7-missing-replicas-on-dcdr-members">D7. Missing replicas on DC/DR members</a></li><li><a href="#d8-register-users-still-not-registered">D8. Register users still not registered</a></li><li><a href="#d9-optional-delete-failed-users-and-orphan-files">D9. Optional: delete failed users and orphan files</a></li></ul></li><li><a href="#e-verify-and-close-read-only">E. Verify and close (read-only)</a></li></ul><div class="other">Also: <a href="BulkReg_PostDeploy_Playbook_4.5.0.html">Post-deploy playbook</a> &middot; <a href="BulkReg_Deploy_4.5.0.html">Deployment steps</a> &middot; <a href="BulkReg_Guide_Merge_To_Single_Machine.html">Guide: merge to one machine</a> &middot; <a href="BulkReg_Guide_Reconcile_Duplicates.html">Guide: reconcile and duplicates</a> &middot; <a href="BulkReg_Deploy_4.6.0.html">Deployment steps 4.6.0</a> &middot; <a href="BulkReg_SOP_Recover_Failed_Users.html">SOP: recover failed users</a> &middot; <a href="BulkReg_Runbook_Cluster_Reconciliation.html">Runbook: cluster reconciliation</a> &middot; <a href="BulkReg_Runbook_2_Daily_Operations.html">Runbook 2: daily operations</a></div></nav>
+<main>
+
+<p>Use this runbook when something is wrong or unknown: after a failed or stopped run, after a merge of machines, before an audit, or when the weekly check (Runbook 2, W1) shows gaps. For normal daily registration use <strong><a href="BulkReg_Runbook_2_Daily_Operations.html"><code>RUNBOOK-2-daily-operations.md</code></a></strong>.</p>
+<div class="call"><b class="l">Note</b><div>
+<p><strong>Not yet run against production.</strong> Agents 12, 13, 14 and the 4.6.1 DRAFT changes have not been compiled or piloted. The report script was tested on synthetic data only. Pilot every live step on 2–3 test users first.</p>
+</div></div>
+<p><strong>Golden rules</strong></p>
+<ol>
+<li><strong>Always in this order:</strong> Prepare → Check (read-only) → Decide → Repair (most severe first) → Verify. Do not skip ahead.</li>
+<li><strong><code>DryRun=1</code> all the time.</strong> Switch to <code>DryRun=0</code> only for one live step, then straight back to <code>1</code>.</li>
+<li><strong>Dry run first, read the plan, then live.</strong> Every live agent asks you to type a word (<code>REMOVE</code>, <code>RECOVER</code>, <code>REPAIR</code>, the batch ID, <code>DELETEUSERS</code>). If the plan surprises you, stop.</li>
+<li><strong>Never create a mail file while any cluster member is down.</strong> Never delete a file that holds data without written sign-off.</li>
+<li><strong>Stop cleanly:</strong> <code>scripts\windows\bulkreg.cmd Stop</code> (creates <code>STOP.txt</code>). Suspected security incident: create <code>STOP.txt</code> and call the Domino / security owner. Do not fix it yourself.</li>
+</ol>
+<p><strong>Detail for every status and tool:</strong> <a href="BulkReg_Runbook_Cluster_Reconciliation.html"><code>RUNBOOK-cluster-reconciliation.md</code></a> (cluster), <a href="BulkReg_SOP_Recover_Failed_Users.html"><code>SOP-recover-failed-users.md</code></a> (13), <a href="BulkReg_Guide_Reconcile_Duplicates.html"><code>GUIDE-reconcile-duplicates.md</code></a> (12), <code>SOP-delete-failed-users.md</code> (14).</p>
+<hr />
+<h2 id="overview">Overview</h2>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>Phase</th>
+<th>Steps</th>
+<th>Changes anything?</th>
+<th>Time (rough)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>A. Prepare</strong></td>
+<td>A1–A6</td>
+<td>No</td>
+<td>30 min</td>
+</tr>
+<tr>
+<td><strong>B. Check</strong></td>
+<td>B1–B7</td>
+<td>No</td>
+<td>1–2 h</td>
+</tr>
+<tr>
+<td><strong>C. Decide</strong></td>
+<td>C1–C3</td>
+<td>No</td>
+<td>30 min + approvals</td>
+</tr>
+<tr>
+<td><strong>D. Repair</strong></td>
+<td>D1–D9</td>
+<td><strong>Yes</strong>, in a change window</td>
+<td>depends on counts</td>
+</tr>
+<tr>
+<td><strong>E. Verify and close</strong></td>
+<td>E1–E5</td>
+<td>No</td>
+<td>1–2 h</td>
+</tr>
+</tbody>
+</table></div>
+<p>Record every count in the change ticket as you go (table in E4).</p>
+<hr />
+<h2 id="a-prepare-read-only">A. Prepare (read-only)</h2>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>#</th>
+<th>Do</th>
+<th>Done when</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A1</td>
+<td>Confirm <strong>no BulkReg agent is running</strong> on any machine (check the log database view <em>Runs by date</em>).</td>
+<td>No run in state RUNNING</td>
+</tr>
+<tr>
+<td>A2</td>
+<td>On the workstation: <code>scripts\windows\bulkreg.cmd Check</code> and <code>scripts\windows\bulkreg.cmd Unstop</code> (only if a <code>STOP.txt</code> from an earlier stop is no longer needed).</td>
+<td>Check passes, no <code>STOP.txt</code></td>
+</tr>
+<tr>
+<td>A3</td>
+<td>Open the <strong>live</strong> <code>C:\BulkReg\config\bulkreg.ini</code> and confirm: <code>DryRun=1</code>; <code>MailClusterServers</code> = all <strong>4</strong> members (exact Domino names); <code>HomeServers</code> = the 2 DC servers only; <code>ServerOS=LINUX</code>; <code>ServerDataDir=/local/notesdata</code>; <code>MailTemplate</code> set; no <code>&lt;PLACEHOLDER&gt;</code>.</td>
+<td>All confirmed</td>
+</tr>
+<tr>
+<td>A4</td>
+<td>On a DC server console: <code>show cluster</code>.</td>
+<td>All 4 members listed and reachable</td>
+</tr>
+<tr>
+<td>A5</td>
+<td><strong>Backups:</strong> <code>names.nsf</code> (fresh) and the folder <code>C:\BulkReg\</code>.</td>
+<td>Backup IDs in the ticket</td>
+</tr>
+<tr>
+<td>A6</td>
+<td>Copy <code>scripts/linux/bulkreg_list_mailfiles.sh</code> to each of the 4 RHEL servers, <code>chmod 755</code>.</td>
+<td>Script on all 4</td>
+</tr>
+</tbody>
+</table></div>
+<hr />
+<h2 id="b-check-read-only">B. Check (read-only)</h2>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>#</th>
+<th>Do</th>
+<th>Output</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>B1</td>
+<td>Run <strong>01 - Preflight Check</strong>.</td>
+<td>0 environment errors. Fix any error before going on.</td>
+</tr>
+<tr>
+<td>B2</td>
+<td>Run <strong>11 - Batch Manager</strong>, leave the action empty. For every batch that is <strong>not</strong> <code>DONE_COMPLETE</code>, run 11 again with <code>RECOVER &lt;batch id&gt;</code>.</td>
+<td><code>BATCH-…</code> report + <code>RECOVER_&lt;id&gt;_&lt;run&gt;.csv</code> per open/stopped batch</td>
+</tr>
+<tr>
+<td>B3</td>
+<td><strong>On each RHEL server</strong>, as the Domino OS user, all four within one hour:<br><code>sudo -u notes ./bulkreg_list_mailfiles.sh /local/notesdata "&lt;server name as in MailClusterServers&gt;"</code><br>Copy the 4 CSV files to <code>C:\BulkReg\maillists\</code>.</td>
+<td>4 × <code>maillist_&lt;server&gt;_&lt;time&gt;.csv</code>, ~5,000 files each</td>
+</tr>
+<tr>
+<td>B4</td>
+<td>Run <strong>09 - Reconcile</strong> (expected-users prompt empty, or your master list).</td>
+<td><code>RECON_&lt;run&gt;_summary.txt</code>, <code>_all</code>, <code>_gaps</code>, <code>_duplicates</code>, <code>_duplicate_ids</code>, <code>_missing_mail</code>, <code>_orphan_mail</code></td>
+</tr>
+<tr>
+<td>B5</td>
+<td>Run the <strong>cluster report</strong> on the workstation (one line):<br><code>powershell -ExecutionPolicy Bypass -File C:\BulkReg\kit\scripts\windows\BulkReg_ClusterReconcile.ps1 -ReconAll C:\BulkReg\reconcile\RECON_&lt;run&gt;_all.csv -MailListDir C:\BulkReg\maillists -DCServers "&lt;DC1&gt;,&lt;DC2&gt;" -DRServers "&lt;DR1&gt;,&lt;DR2&gt;"</code></td>
+<td><code>CLUSTER_&lt;time&gt;\report.html</code>, <code>2_exceptions.csv</code>, <code>3_orphans.csv</code>, <code>4_server_summary.csv</code></td>
+</tr>
+<tr>
+<td>B6</td>
+<td>In <code>bulkreg.ini</code> set <code>RecoverCheckReplicas=1</code> (keep <code>DryRun=1</code>). Run <strong>13 - Recover Users</strong>.</td>
+<td><code>RECOVER_&lt;run&gt;_plan.csv</code> (replica-ID proof)</td>
+</tr>
+<tr>
+<td>B7</td>
+<td>Read the <strong>WARNINGS</strong> in <code>report.html</code>. Old or missing list, or a whole server showing everything missing → fix the list (B3) and repeat B5.</td>
+<td>Report trusted</td>
+</tr>
+</tbody>
+</table></div>
+<hr />
+<h2 id="c-decide-read-only">C. Decide (read-only)</h2>
+<p><strong>C1. Sort every problem into one repair step.</strong> Use this table; work top to bottom.</p>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>Where you see it</th>
+<th>Value</th>
+<th>Goes to</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>11 <code>RECOVER</code></td>
+<td><code>NOT_REGISTERED</code>, batch <code>OPEN</code> / <code>STOPPED</code> / <code>DONE_INCOMPLETE</code></td>
+<td><strong>D1</strong></td>
+</tr>
+<tr>
+<td>Cluster report / 13 plan</td>
+<td><code>MEMBER_UNREACHABLE</code>, <code>SERVER_UNREACHABLE</code></td>
+<td><strong>D2</strong> (fix first, then re-run B)</td>
+</tr>
+<tr>
+<td>Cluster report</td>
+<td><code>NO_MAIL_ITEM</code></td>
+<td><strong>D3</strong></td>
+</tr>
+<tr>
+<td>Cluster report / 13 plan</td>
+<td><code>HOME_MISSING_COPY_ELSEWHERE</code></td>
+<td><strong>D3</strong></td>
+</tr>
+<tr>
+<td>09 <code>_duplicates.csv</code></td>
+<td><code>DO_NOT_REGISTER</code></td>
+<td><strong>D4</strong></td>
+</tr>
+<tr>
+<td>09 <code>_duplicates.csv</code> / <code>_duplicate_ids.csv</code></td>
+<td><code>REVIEW</code>, <code>IDFILE_*</code>, <code>VAULT_UNREGISTERED</code></td>
+<td><strong>D4</strong> (manual, Domino owner)</td>
+</tr>
+<tr>
+<td>Cluster report</td>
+<td><code>HOME_SHELL</code></td>
+<td><strong>D5</strong></td>
+</tr>
+<tr>
+<td>Cluster report / 13 plan</td>
+<td><code>MISSING_EVERYWHERE</code>, <code>CREATE_MAIL</code></td>
+<td><strong>D6</strong></td>
+</tr>
+<tr>
+<td>Cluster report / 13 plan</td>
+<td><code>NO_DR_COPY</code>, <code>REPLICA_MISSING</code>, <code>REQUEST_REPLICAS</code></td>
+<td><strong>D7</strong></td>
+</tr>
+<tr>
+<td>Cluster report</td>
+<td><code>REPLICA_SIZE_DRIFT</code></td>
+<td><strong>D7</strong> (wait one replication cycle first)</td>
+</tr>
+<tr>
+<td>09 <code>_gaps.csv</code> / 13 plan</td>
+<td>not registered, ready for 02</td>
+<td><strong>D8</strong></td>
+</tr>
+<tr>
+<td>You decide the user must go</td>
+<td>failed, unwanted, unregistered</td>
+<td><strong>D9</strong> (optional)</td>
+</tr>
+<tr>
+<td><code>3_orphans.csv</code></td>
+<td>file nobody owns</td>
+<td><strong>D9</strong> (optional)</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>C2. Stop and escalate</strong> if any of these is true:
+- Agent 13's plan and the cluster report disagree for the same user.
+- More than a handful of users are <code>HOME_MISSING_COPY_ELSEWHERE</code> or <code>MISSING_EVERYWHERE</code> with previous mail (data loss: raise a <strong>restore from backup</strong> ticket before creating empty files).
+- Vault inconsistencies across many users, unexpected IDs or certificates.</p>
+<p><strong>C3. Get approvals</strong> in the ticket: change window for D; business owner sign-off for D4 (removals) and D9 (deletions), with name and date.</p>
+<hr />
+<h2 id="d-repair-change-window-most-severe-first">D. Repair (change window, most severe first)</h2>
+<p>Before each live step: <code>DryRun=0</code>. After it: <code>DryRun=1</code> (<code>bulkreg.cmd DryRun Off</code> / <code>DryRun On</code>). If Notes slows down or hangs, close it completely, reopen, and run the same agent again: every agent resumes.</p>
+<h3 id="d1-close-or-resume-stuck-batches-agent-11">D1. Close or resume stuck batches (agent 11)</h3>
+<p>Open or stopped batches block 02, 12 and 14 for their users.
+1. For each batch from B2, choose one action in <strong>11 - Batch Manager</strong>:
+   - <code>RESUME &lt;id&gt;</code> → then run <strong>03 - Register Batch</strong> on that batch (registered users are skipped), <strong>or</strong>
+   - <code>REMAINDER &lt;id&gt;</code> → writes a new batch with only the unregistered rows; review it and register it in D8, <strong>or</strong>
+   - <code>CLOSE &lt;id&gt;</code> → marks it done without registering the rest (users become free for 02).
+2. Type <code>YES</code> when asked.
+3. Check: 11 (empty action) shows no <code>OPEN</code> or <code>STOPPED</code> batch you did not intend.</p>
+<h3 id="d2-bring-every-cluster-member-back">D2. Bring every cluster member back</h3>
+<ol>
+<li><code>show cluster</code> on a DC console. Restart or fix any member that does not answer.</li>
+<li><strong>Do not run 08 or 13 live until all four answer.</strong> Then repeat B3–B6 so the plan reflects the healthy cluster.</li>
+</ol>
+<h3 id="d3-manual-fixes-one-user-at-a-time-domino-administrator">D3. Manual fixes (one user at a time, Domino Administrator)</h3>
+<p><strong><code>NO_MAIL_ITEM</code>:</strong>
+1. Decide the correct home server and path (<code>mail&lt;N&gt;/&lt;shortname&gt;.nsf</code>).
+2. Set <code>MailServer</code> and <code>MailFile</code> in the Person document.
+3. The user is then handled by D6.</p>
+<p><strong><code>HOME_MISSING_COPY_ELSEWHERE</code></strong> (home copy gone, another member still has it, see <code>CopyFoundOn</code>). Do this <strong>before</strong> D6, so 08/13 never create an empty file over a lost one:
+1. Open the surviving copy; confirm it is the user's (title, ACL, recent mail).
+2. On the home server, Files tab: confirm the path is really empty.
+3. Files tab on the surviving server → select the database → <strong>Database &gt; Create Replica(s)</strong> → home server, <strong>same path</strong>, copy ACL. (Or point <code>MailServer</code> at the surviving member if it should become home.)
+4. Wait for the replica to finish; check its size.</p>
+<h3 id="d4-duplicates-agent-12">D4. Duplicates (agent 12)</h3>
+<ol>
+<li><code>bulkreg.ini</code>: <code>DuplicateDeleteMethod=ADMINP</code>, <code>DuplicateMustMatch=name,short,inet,first,last</code>, <code>DuplicateMaxDelete=25</code>.</li>
+<li><code>DryRun=1</code>, run <strong>12 - Remove Duplicates</strong>, input <code>RECON_&lt;run&gt;_duplicates.csv</code>. Read <code>DEDUP_DRYRUN_&lt;run&gt;.csv</code>.</li>
+<li>Business owner approves the <code>WOULD_REMOVE</code> rows (C3).</li>
+<li><code>DryRun=0</code>, run 12, type <code>REMOVE</code>. <code>DryRun=1</code>.</li>
+<li>Repeat 2–4 until no <code>WOULD_REMOVE</code> is left (25 per run).</li>
+<li><code>SKIP_*</code> rows and <code>REVIEW</code> / <code>IDFILE_*</code> rows: manual decision by the Domino owner (see <a href="BulkReg_Guide_Reconcile_Duplicates.html"><code>GUIDE-reconcile-duplicates.md</code></a>).</li>
+<li>Wait for AdminP (Administration Requests database), then run <strong>09 - Reconcile</strong> again.</li>
+</ol>
+<h3 id="d5-cut-off-mail-files-home_shell">D5. Cut-off mail files (<code>HOME_SHELL</code>)</h3>
+<ol>
+<li>Make sure the file is not still being copied (size growing, AdminP request pending).</li>
+<li>If another member holds a full copy (<code>_MB</code> columns), treat it as D3 <code>HOME_MISSING_COPY_ELSEWHERE</code>. Do not replace.</li>
+<li>Otherwise set <code>RepairRemoveEmptyShells=1</code> for the D6 run (only files with no data in BulkReg mail folders are replaced). Set it back to <code>0</code> after D6.</li>
+</ol>
+<h3 id="d6-create-missing-mail-files-agent-13">D6. Create missing mail files (agent 13)</h3>
+<p>Precondition: D2 done (all 4 members up), D3 done, <code>MailTemplate</code> set.
+1. <code>DryRun=1</code>, <code>RecoverCheckReplicas=1</code>, run <strong>13 - Recover Users</strong>. Read <code>RECOVER_&lt;run&gt;_plan.csv</code>. <code>Include=Y</code> rows will be fixed; <code>MANUAL</code> rows go back to C1.
+2. <strong>Pilot:</strong> add <code>RecoverMaxCreates=10</code>, <code>DryRun=0</code>, run 13, type <code>RECOVER</code>. Open 2–3 of the new mail files (title, ACL, owner).
+3. Remove <code>RecoverMaxCreates</code>. Run 13 live again. It stops by itself after 250 files or 60 minutes: <strong>close Notes, reopen, run 13 again</strong> until it says nothing to do.
+4. <code>DryRun=1</code>.</p>
+<h3 id="d7-missing-replicas-on-dcdr-members">D7. Missing replicas on DC/DR members</h3>
+<ol>
+<li>Agent 13 in D6 already requested them (<code>RecoverCheckReplicas=1</code>). If you skipped D6: <code>DryRun=1</code> run 13 → plan shows <code>REQUEST_REPLICAS</code> → <code>DryRun=0</code>, run 13, type <code>RECOVER</code> → <code>DryRun=1</code>.</li>
+<li>On each receiving server console: <code>tell adminp process all</code>.</li>
+<li>Watch the Administration Requests database for errors (disk space, ACL).</li>
+<li><code>REPLICA_SIZE_DRIFT</code> only: wait one replication cycle; if still there, <code>replicate &lt;server&gt; &lt;path&gt;</code> from the console. Escalate after 24 h.</li>
+</ol>
+<h3 id="d8-register-users-still-not-registered">D8. Register users still not registered</h3>
+<p>Follow <strong>Runbook 2, steps R1–R11</strong> (01 → 02 → review → 03 dry → 03 live → 08 dry → 08 live → 04 → passwords) for the users 13 reported as ready for 02, and for <code>REMAINDER</code> batches from D1.</p>
+<h3 id="d9-optional-delete-failed-users-and-orphan-files">D9. Optional: delete failed users and orphan files</h3>
+<p>Only with written business-owner approval and a fresh <code>names.nsf</code> backup.
+- <strong>Failed, unregistered users:</strong> follow <code>SOP-delete-failed-users.md</code> (agent 14: CSV with <code>NoteID</code>, <code>Include</code>; dry run; <code>DeleteUserMaxPerRun=5</code>; live, type <code>DELETEUSERS</code>).
+- <strong>Orphan files</strong> (<code>3_orphans.csv</code>): under 1 MB → delete through AdminP after approval. With data → find the owner first (title, ACL, last modified). An orphan listed on several members (<code>AlsoOn</code>) is one replica set: handle it once.</p>
+<hr />
+<h2 id="e-verify-and-close-read-only">E. Verify and close (read-only)</h2>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>#</th>
+<th>Do</th>
+<th>Pass when</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>E1</td>
+<td>Repeat <strong>B3, B4, B5</strong> (fresh lists on all 4 servers, 09, cluster report).</td>
+<td><code>2_exceptions.csv</code> has <strong>no Critical or High rows</strong>; coverage <strong>100 %</strong> on all 4 members (agreed exceptions excepted)</td>
+</tr>
+<tr>
+<td>E2</td>
+<td><code>DryRun=1</code>, run <strong>13 - Recover Users</strong>.</td>
+<td>"Nothing for this agent to do"</td>
+</tr>
+<tr>
+<td>E3</td>
+<td>Run <strong>04 - Verify Registration and Vault</strong> for every batch touched in D1/D8.</td>
+<td><code>REGISTERED</code>, <code>IN_VAULT</code>, <code>MAILFILE_OK</code>, <code>REPLICAS_OK</code></td>
+</tr>
+<tr>
+<td>E4</td>
+<td>Fill the ticket:</td>
+<td>see table below</td>
+</tr>
+<tr>
+<td>E5</td>
+<td>Reset <code>bulkreg.ini</code>: <code>DryRun=1</code>, <code>RecoverCheckReplicas=0</code>, <code>RepairRemoveEmptyShells=0</code>, remove <code>RecoverMaxCreates</code> and <code>DeleteUserMaxPerRun</code> if you added them. <code>bulkreg.cmd Unstop</code>. Delete the mail lists from the RHEL working directories.</td>
+<td>ini back to normal</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Ticket record (E4):</strong></p>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>Count</th>
+<th>Before (B)</th>
+<th>After (E)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Registered users (09)</td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td>Not registered (09 <code>_gaps</code>)</td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td>Duplicates <code>DO_NOT_REGISTER</code></td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td>Coverage DC1 / DC2 / DR1 / DR2 (%)</td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td>Critical / High exceptions</td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td>Orphans</td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td>Open or stopped batches</td>
+<td></td>
+<td></td>
+</tr>
+</tbody>
+</table></div>
+<p>Keep as evidence in <code>C:\BulkReg\reconcile\</code> (restricted): the final <code>CLUSTER_&lt;time&gt;</code> folder, the 13 plan, the 12/14 dry-run and live CSVs, the approvals. These files hold user names: do not e-mail them outside the admin team.</p>
+<footer>BulkReg 4.6.0 &middot; Runbook 1: check, reconcile, repair &middot; generated from <code>RUNBOOK-1-check-reconcile-repair.md</code> by <code>scripts/build_docs_html.py</code>. Edit the Markdown file and rebuild. Contains internal procedures: keep on approved internal storage.</footer>
+</main>
+</div>
+<script>
+(function(){
+  // copy buttons on every code block
+  document.querySelectorAll('.cb').forEach(function(box){
+    var b=document.createElement('button'); b.type='button'; b.className='cp'; b.textContent='Copy';
+    b.addEventListener('click',function(){
+      var t=box.querySelector('code').innerText;
+      var done=function(){b.textContent='Copied'; b.classList.add('ok'); setTimeout(function(){b.textContent='Copy'; b.classList.remove('ok');},1600);};
+      if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(done,fallback);} else {fallback();}
+      function fallback(){var a=document.createElement('textarea'); a.value=t; document.body.appendChild(a); a.select(); try{document.execCommand('copy'); done();}catch(e){b.textContent='Select + Ctrl+C';} document.body.removeChild(a);}
+    });
+    box.insertBefore(b,box.firstChild);
+  });
+  // contents: filter + current section
+  var toc=document.querySelector('nav.toc'), q=toc.querySelector('input'), links=[].slice.call(toc.querySelectorAll('li a[href^="#"]'));
+  q.addEventListener('input',function(){var v=q.value.toLowerCase(); links.forEach(function(a){a.parentNode.style.display=(!v||a.textContent.toLowerCase().indexOf(v)>-1)?'':'none';});});
+  var map={}; links.forEach(function(a){map[a.getAttribute('href').slice(1)]=a;});
+  if('IntersectionObserver' in window){
+    var io=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting){links.forEach(function(a){a.classList.remove('on');}); var a=map[e.target.id]; if(a){a.classList.add('on');}}});},{rootMargin:'0px 0px -75% 0px'});
+    document.querySelectorAll('main h2[id],main h3[id]').forEach(function(h){io.observe(h);});
+  }
+  var m=document.querySelector('.menu'); if(m){m.addEventListener('click',function(){toc.classList.toggle('closed');}); if(window.innerWidth<=860){toc.classList.add('closed');}}
+  var pr=document.getElementById('print'); if(pr){pr.addEventListener('click',function(){document.querySelectorAll('details.script').forEach(function(d){d.open=true;}); window.print();});}
+})();
+</script>
+</body>
+</html>
