@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>BulkReg Runbook: cluster reconciliation 4.6.0</title>
+<title>BulkReg Runbook: cluster reconciliation 4.7.0</title>
 <style>
 :root{
   --bg:#F7F7FC; --surface:#FFFFFF; --fg:#14142B; --muted:#5B6275; --line:#DCE6F0;
@@ -93,14 +93,14 @@ footer{color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);padd
 </head>
 <body>
 <header class="band"><div class="in">
-  <div class="eyebrow">HCL Software &middot; BulkReg 4.6.0</div>
+  <div class="eyebrow">HCL Software &middot; BulkReg 4.7.0</div>
   <h1>RUNBOOK: Mail cluster reconciliation (2 DC + 2 DR, Domino on RHEL)</h1>
-  <p>Applies to BulkReg <strong>4.6.0</strong> plus the <strong>4.6.1 DRAFT</strong> changes in <code>BulkRegAgents</code> and <code>BulkRegRecover</code>. Last updated 2026-11-28. Written from a code review of the kit.</p>
-  <div class="meta"><span>Version 4.6.0</span><span>October 2026</span><span>Internal &ndash; confidential</span><span>Not yet tested against Domino</span></div>
+  <p>Applies to BulkReg <strong>4.7.0</strong> (it includes the former 4.6.1 DRAFT changes in <code>BulkRegAgents</code> and <code>BulkRegRecover</code>). Last updated 2026-11-29. Written from a code review of the kit.</p>
+  <div class="meta"><span>Version 4.7.0</span><span>October 2026</span><span>Internal &ndash; confidential</span><span>Not yet tested against Domino</span></div>
   <div class="tools"><button type="button" class="menu">Contents</button><button type="button" id="print">Print / save as PDF</button></div>
 </div></header>
 <div class="wrap">
-<nav class="toc" aria-label="Contents"><input type="search" placeholder="Filter contents" aria-label="Filter contents"><ul><li><a href="#1-what-already-exists-use-these-first">1. What already exists (use these first)</a></li><li><a href="#2-findings-from-the-review-and-their-status">2. Findings from the review and their status</a></li><li><a href="#3-procedure">3. Procedure</a><ul><li><a href="#r0-prerequisites-once-about-15-min">R0 - Prerequisites (once, about 15 min)</a></li><li><a href="#r1-collect-read-only-all-four-lists-within-one-hour">R1 - Collect (read-only; all four lists within one hour)</a></li><li><a href="#r2-run-the-cross-cluster-report-read-only-minutes">R2 - Run the cross-cluster report (read-only, minutes)</a></li><li><a href="#r3-remediate-most-severe-first">R3 - Remediate, most severe first</a></li><li><a href="#r4-verify-and-close">R4 - Verify and close</a></li></ul></li><li><a href="#4-data-handling">4. Data handling</a></li><li><a href="#5-open-follow-ups">5. Open follow-ups</a></li></ul><div class="other">Also: <a href="BulkReg_PostDeploy_Playbook_4.5.0.html">Post-deploy playbook</a> &middot; <a href="BulkReg_Deploy_4.5.0.html">Deployment steps</a> &middot; <a href="BulkReg_Guide_Merge_To_Single_Machine.html">Guide: merge to one machine</a> &middot; <a href="BulkReg_Guide_Reconcile_Duplicates.html">Guide: reconcile and duplicates</a> &middot; <a href="BulkReg_Deploy_4.6.0.html">Deployment steps 4.6.0</a> &middot; <a href="BulkReg_SOP_Recover_Failed_Users.html">SOP: recover failed users</a> &middot; <a href="BulkReg_Runbook_1_Check_Reconcile_Repair.html">Runbook 1: check, reconcile, repair</a> &middot; <a href="BulkReg_Runbook_2_Daily_Operations.html">Runbook 2: daily operations</a></div></nav>
+<nav class="toc" aria-label="Contents"><input type="search" placeholder="Filter contents" aria-label="Filter contents"><ul><li><a href="#1-what-already-exists-use-these-first">1. What already exists (use these first)</a></li><li><a href="#2-findings-from-the-review-and-their-status">2. Findings from the review and their status</a></li><li><a href="#3-procedure">3. Procedure</a><ul><li><a href="#r0-prerequisites-once-about-15-min">R0 - Prerequisites (once, about 15 min)</a></li><li><a href="#r1-collect-read-only-all-four-lists-within-one-hour">R1 - Collect (read-only; all four lists within one hour)</a></li><li><a href="#r2-run-the-cross-cluster-report-read-only-minutes">R2 - Run the cross-cluster report (read-only, minutes)</a></li><li><a href="#r3-remediate-most-severe-first">R3 - Remediate, most severe first</a></li><li><a href="#r4-verify-and-close">R4 - Verify and close</a></li></ul></li><li><a href="#4-data-handling">4. Data handling</a></li><li><a href="#5-open-follow-ups">5. Open follow-ups</a></li></ul><div class="other">Also: <a href="BulkReg_PostDeploy_Playbook_4.5.0.html">Post-deploy playbook</a> &middot; <a href="BulkReg_Deploy_4.5.0.html">Deployment steps</a> &middot; <a href="BulkReg_Guide_Merge_To_Single_Machine.html">Guide: merge to one machine</a> &middot; <a href="BulkReg_Guide_Reconcile_Duplicates.html">Guide: reconcile and duplicates</a> &middot; <a href="BulkReg_Deploy_4.6.0.html">Deployment steps 4.6.0</a> &middot; <a href="BulkReg_SOP_Recover_Failed_Users.html">SOP: recover failed users</a> &middot; <a href="BulkReg_Runbooks.html">Runbooks: repair and daily operations</a></div></nav>
 <main>
 
 <p><strong>Nothing here has been run against the production Domino cluster yet.</strong> The report script was tested only on synthetic data. The LotusScript changes have not been compiled. Every count you act on must come from your own run.</p>
@@ -164,7 +164,7 @@ footer{color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);padd
 <td><code>RecoverCheckReplicas=0</code> by default. Slow: one remote open per user per member.</td>
 </tr>
 <tr>
-<td><strong>Agents 08 and 13 (4.6.1 DRAFT)</strong></td>
+<td><strong>Agents 08 and 13 (since 4.7.0)</strong></td>
 <td>Before creating a missing home mail file, check every member. They <strong>refuse to create</strong> when a copy exists elsewhere (<code>HOME_MISSING_COPY_ELSEWHERE</code>) or a member does not answer (<code>MEMBER_UNREACHABLE</code>).</td>
 <td>Not compiled or piloted yet (section 5).</td>
 </tr>
@@ -198,13 +198,13 @@ footer{color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);padd
 <td>F1</td>
 <td><strong>Critical</strong></td>
 <td>Agents 08 and 13 checked only the <strong>home server</strong> before creating a mail file. If the home copy was lost but a replica survived on another member, they created a <strong>new, unrelated database</strong> (new replica ID) at the same path. Replica requests then failed and the user's mail was split. Agent 03 already checked every member.</td>
-<td><strong>Fixed in code (4.6.1 DRAFT), not compiled.</strong> <code>BR_RepairOne</code> (08), <code>BRR_Classify</code> and <code>BRR_CreateOne</code> (13) now check every member with <code>BR_MailFileExistsAny</code>. If a copy exists elsewhere, the user is set to <code>HOME_MISSING_COPY_ELSEWHERE</code> and nothing is created. <strong>Until the build is piloted, keep the manual rule:</strong> never run 08/13 for users the report marks <code>HOME_MISSING_COPY_ELSEWHERE</code>.</td>
+<td><strong>Fixed in code (4.7.0), not compiled.</strong> <code>BR_RepairOne</code> (08), <code>BRR_Classify</code> and <code>BRR_CreateOne</code> (13) now check every member with <code>BR_MailFileExistsAny</code>. If a copy exists elsewhere, the user is set to <code>HOME_MISSING_COPY_ELSEWHERE</code> and nothing is created. <strong>Until the build is piloted, keep the manual rule:</strong> never run 08/13 for users the report marks <code>HOME_MISSING_COPY_ELSEWHERE</code>.</td>
 </tr>
 <tr>
 <td>F1b</td>
 <td>High</td>
 <td>The F1 check treated a member that <strong>does not answer</strong> as "no copy", so 08/13 could still create a duplicate while DR was down.</td>
-<td><strong>Fixed in code (4.6.1 DRAFT), not compiled.</strong> New <code>BR_ReplicaServersDown</code>: if any member does not answer, 08 skips the user and 13 plans it as <code>MEMBER_UNREACHABLE</code> / <code>MANUAL</code>. The reachability cache is reset at the start of every 08 and 13 run.</td>
+<td><strong>Fixed in code (4.7.0), not compiled.</strong> New <code>BR_ReplicaServersDown</code>: if any member does not answer, 08 skips the user and 13 plans it as <code>MEMBER_UNREACHABLE</code> / <code>MANUAL</code>. The reachability cache is reset at the start of every 08 and 13 run.</td>
 </tr>
 <tr>
 <td>F2</td>
@@ -246,7 +246,7 @@ footer{color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);padd
 <td>F8</td>
 <td>Low</td>
 <td>The draft headers said <code>Version 4.6.1 DRAFT</code>, so <code>bulkreg.cmd Versions</code> would have failed.</td>
-<td><strong>Fixed:</strong> headers read <code>Version 4.6.0 + 4.6.1 DRAFT changes</code> until the release is built.</td>
+<td><strong>Fixed:</strong> released as 4.7.0; every file now carries 4.7.0.</td>
 </tr>
 </tbody>
 </table></div>
@@ -379,7 +379,7 @@ footer{color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);padd
 <td><code>HOME_MISSING_COPY_ELSEWHERE</code></td>
 <td>Critical</td>
 <td>Home server has no copy, but another member does (<code>CopyFoundOn</code>)</td>
-<td><strong>Do NOT run 08/13 for these users until the 4.6.1 build is piloted (F1).</strong> 1) Open the surviving copy and confirm it is the user's (title, ACL, recent mail). 2) Confirm the home path is really empty (Admin client &gt; Files tab on the home server); a list the ID could not fully read is not proof. 3) Admin client &gt; Files &gt; select the database on the surviving server &gt; <strong>Database &gt; Create Replica(s)</strong> → home server, <strong>same path</strong>, copy ACL. Or point MailServer at the surviving member if it should become the home server. 4) Re-run 13 <code>DryRun=1, RecoverCheckReplicas=1</code> and request the remaining replicas.</td>
+<td><strong>Do NOT run 08/13 for these users until the 4.7.0 build is piloted (F1).</strong> 1) Open the surviving copy and confirm it is the user's (title, ACL, recent mail). 2) Confirm the home path is really empty (Admin client &gt; Files tab on the home server); a list the ID could not fully read is not proof. 3) Admin client &gt; Files &gt; select the database on the surviving server &gt; <strong>Database &gt; Create Replica(s)</strong> → home server, <strong>same path</strong>, copy ACL. Or point MailServer at the surviving member if it should become the home server. 4) Re-run 13 <code>DryRun=1, RecoverCheckReplicas=1</code> and request the remaining replicas.</td>
 </tr>
 <tr>
 <td><code>HOME_SHELL</code></td>
@@ -419,7 +419,7 @@ footer{color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);padd
 </tr>
 </tbody>
 </table></div>
-<p><strong>States that appear in agent 13's plan (4.6.1 DRAFT), not in the report:</strong></p>
+<p><strong>States that appear in agent 13's plan (since 4.7.0), not in the report:</strong></p>
 <div class="tw"><table>
 <thead>
 <tr>
@@ -465,7 +465,7 @@ footer{color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);padd
 <p>The report files contain user names and mail file paths. Store them in the restricted <code>C:\BulkReg\reconcile\</code> folder and delete the copied lists from the RHEL servers' working directories after use. Do not e-mail them outside the admin team. Apply <code>AuditFolderRetentionDays</code> to them like other audit output.</p>
 <h2 id="5-open-follow-ups">5. Open follow-ups</h2>
 <ul>
-<li><strong>Build and pilot the 4.6.1 DRAFT</strong> (F1, F1b): in Designer paste <code>BulkRegAgents</code> and <code>BulkRegRecover</code>, recompile all LotusScript, re-sign. Pilot on 2–3 test users:
+<li><strong>Build and pilot 4.7.0</strong> (F1, F1b): in Designer paste <code>BulkRegAgents</code> and <code>BulkRegRecover</code>, recompile all LotusScript, re-sign. Pilot on 2–3 test users:
   1. Remove a test user's home copy while a DR replica stays. 08 and 13 must report <code>HOME_MISSING_COPY_ELSEWHERE</code> and create nothing.
   2. Stop one DR server (test window) with a test user whose mail file is missing everywhere. 08 must skip and 13 must plan <code>MEMBER_UNREACHABLE</code>; nothing is created.
   3. With all members up, a user missing everywhere is created and replicas are requested as before.
@@ -474,7 +474,7 @@ footer{color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);padd
 <li>Optional: agent 09 could add a <code>ReplicaCoverage</code> column from the inventories it already loads for every member.</li>
 <li>Optional: F4, report a different-path replica in the <code>REPLICAS_OK</code> text (touches <code>BulkRegCommon</code>).</li>
 </ul>
-<footer>BulkReg 4.6.0 &middot; Runbook: cluster reconciliation &middot; generated from <code>RUNBOOK-cluster-reconciliation.md</code> by <code>scripts/build_docs_html.py</code>. Edit the Markdown file and rebuild. Contains internal procedures: keep on approved internal storage.</footer>
+<footer>BulkReg 4.7.0 &middot; Runbook: cluster reconciliation &middot; generated from <code>RUNBOOK-cluster-reconciliation.md</code> by <code>scripts/build_docs_html.py</code>. Edit the Markdown file and rebuild. Contains internal procedures: keep on approved internal storage.</footer>
 </main>
 </div>
 <script>

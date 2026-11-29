@@ -1,5 +1,5 @@
 '=====================================================================
-' Script Library : BulkRegAgents            Version 4.6.0 + 4.6.1 DRAFT changes (F1: BR_RepairOne, BR_ReplicaServersDown - not compiled, not run against Domino)
+' Script Library : BulkRegAgents            Version 4.7.0  (F1: BR_RepairOne, BR_ReplicaServersDown; not compiled, not run against Domino)
 ' Purpose        : The code of the BulkReg agents (00 - 11). Each agent in bulkreg.nsf
 '                  only calls one Sub of this library:
 '                    BulkReg\00 - Set Up Log Database            -> BR_RunSetupLog
@@ -1715,7 +1715,7 @@ Sub BR_RunRepairMail()
 	Dim res As String, summary As String, stopReason As String
 
 	If Not BR_Init("RepairMail") Then Exit Sub
-	Erase gSrvOK                                   ' 4.6.1: fresh reachability per run (BR_RepairOne asks every cluster member)
+	Erase gSrvOK                                   ' 4.7.0: fresh reachability per run (BR_RepairOne asks every cluster member)
 	If CfgB("DryRun", True) Then gMode = "DRYRUN" Else gMode = "LIVE"
 	maxConsec = CfgL("MaxConsecutiveErrors", 5)
 	pauseMs = CfgL("PauseMs", 500)
@@ -2068,7 +2068,7 @@ Function BR_RepairOne(doc As NotesDocument, nid As String, kind As String, check
 	' ---- the mail file does not exist: create it ----
 	cr = BR_ReplicaServers(srv, "")
 	u.ClusterReplicas = cr
-	' 4.6.1: missing at home - does another cluster member (DC2/DR1/DR2) still hold a replica? A new file at the same path
+	' 4.7.0: missing at home - does another cluster member (DC2/DR1/DR2) still hold a replica? A new file at the same path
 	' would get a NEW replica ID: AdminP replica requests then fail and the mail is split. Never create in that case.
 	via = BR_MailFileExistsAny(u)
 	If via <> "" Then
@@ -2080,7 +2080,7 @@ Function BR_RepairOne(doc As NotesDocument, nid As String, kind As String, check
 		BR_RepairOne = "SKIP:elsewhere"
 		Exit Function
 	End If
-	' 4.6.1: "no copy anywhere" is only proven when every member answered (BR_MailFileExists returns False for a
+	' 4.7.0: "no copy anywhere" is only proven when every member answered (BR_MailFileExists returns False for a
 	' server that does not answer). A member that is down may hold the only surviving replica: do not create.
 	via = BR_ReplicaServersDown(u, gSrvOK)
 	If via <> "" Then
@@ -2138,7 +2138,7 @@ ErrH:
 	Exit Function
 End Function
 
-' (4.6.1) Members of u.ClusterReplicas that do not answer now, comma separated ("" = all answer, or no cluster).
+' (4.7.0) Members of u.ClusterReplicas that do not answer now, comma separated ("" = all answer, or no cluster).
 ' Used before a mail file is created: "no copy on any member" is only proven when every member answered.
 ' cache = the caller's reachability cache (erase it at the start of each run).
 Function BR_ReplicaServersDown(u As BRUser, cache List As String) As String

@@ -1,6 +1,6 @@
 # RUNBOOK: Mail cluster reconciliation (2 DC + 2 DR, Domino on RHEL)
 
-Applies to BulkReg **4.6.0** plus the **4.6.1 DRAFT** changes in `BulkRegAgents` and `BulkRegRecover`. Last updated 2026-11-28. Written from a code review of the kit.
+Applies to BulkReg **4.7.0** (it includes the former 4.6.1 DRAFT changes in `BulkRegAgents` and `BulkRegRecover`). Last updated 2026-11-29. Written from a code review of the kit.
 
 **Nothing here has been run against the production Domino cluster yet.** The report script was tested only on synthetic data. The LotusScript changes have not been compiled. Every count you act on must come from your own run.
 
@@ -25,7 +25,7 @@ All four servers form **one** Domino mail cluster (`MailClusterServers` lists al
 | **Agent 09 - Reconcile** | Directory vs **home server**: missing users, missing/incomplete mail files, orphans, duplicates → `RECON_<run>_*.csv`. Reads each user's home server from the Person document, so users on DC1 and DC2 are both covered. | Does **not** check replicas on the other members (F2). |
 | **Agent 04 - Verify** | Per **batch**: `REPLICAS_OK n/n` or `REPLICAS_MISSING` by **replica ID** | One batch at a time. No DC/DR view. |
 | **Agent 13 - Recover Users** with `RecoverCheckReplicas=1` | Per user, all users: replica ID check on every member; requests missing replicas through AdminP. DryRun writes `RECOVER_<run>_plan.csv`. | `RecoverCheckReplicas=0` by default. Slow: one remote open per user per member. |
-| **Agents 08 and 13 (4.6.1 DRAFT)** | Before creating a missing home mail file, check every member. They **refuse to create** when a copy exists elsewhere (`HOME_MISSING_COPY_ELSEWHERE`) or a member does not answer (`MEMBER_UNREACHABLE`). | Not compiled or piloted yet (section 5). |
+| **Agents 08 and 13 (since 4.7.0)** | Before creating a missing home mail file, check every member. They **refuse to create** when a copy exists elsewhere (`HOME_MISSING_COPY_ELSEWHERE`) or a member does not answer (`MEMBER_UNREACHABLE`). | Not compiled or piloted yet (section 5). |
 | **Listing script** `scripts/linux/bulkreg_list_mailfiles.sh` | File list per RHEL server (path, size, time). Read-only. Follows symlinked mail folders. | Lists files, not replica IDs. Does not follow Domino `.dir` links (it warns about them). |
 | **Report script** `scripts/windows/BulkReg_ClusterReconcile.ps1` | One **user × 4-server matrix**: DC/DR copy counts, status, severity, remediation; orphans per member; coverage per member; HTML report. | Offline. It proves a **path** exists, not that it is a replica, so confirm with agent 13 before acting. |
 
@@ -39,15 +39,15 @@ Source: code reading only, nothing compiled or run.
 
 | # | Severity | Finding | Status |
 |---|---|---|---|
-| F1 | **Critical** | Agents 08 and 13 checked only the **home server** before creating a mail file. If the home copy was lost but a replica survived on another member, they created a **new, unrelated database** (new replica ID) at the same path. Replica requests then failed and the user's mail was split. Agent 03 already checked every member. | **Fixed in code (4.6.1 DRAFT), not compiled.** `BR_RepairOne` (08), `BRR_Classify` and `BRR_CreateOne` (13) now check every member with `BR_MailFileExistsAny`. If a copy exists elsewhere, the user is set to `HOME_MISSING_COPY_ELSEWHERE` and nothing is created. **Until the build is piloted, keep the manual rule:** never run 08/13 for users the report marks `HOME_MISSING_COPY_ELSEWHERE`. |
-| F1b | High | The F1 check treated a member that **does not answer** as "no copy", so 08/13 could still create a duplicate while DR was down. | **Fixed in code (4.6.1 DRAFT), not compiled.** New `BR_ReplicaServersDown`: if any member does not answer, 08 skips the user and 13 plans it as `MEMBER_UNREACHABLE` / `MANUAL`. The reachability cache is reset at the start of every 08 and 13 run. |
+| F1 | **Critical** | Agents 08 and 13 checked only the **home server** before creating a mail file. If the home copy was lost but a replica survived on another member, they created a **new, unrelated database** (new replica ID) at the same path. Replica requests then failed and the user's mail was split. Agent 03 already checked every member. | **Fixed in code (4.7.0), not compiled.** `BR_RepairOne` (08), `BRR_Classify` and `BRR_CreateOne` (13) now check every member with `BR_MailFileExistsAny`. If a copy exists elsewhere, the user is set to `HOME_MISSING_COPY_ELSEWHERE` and nothing is created. **Until the build is piloted, keep the manual rule:** never run 08/13 for users the report marks `HOME_MISSING_COPY_ELSEWHERE`. |
+| F1b | High | The F1 check treated a member that **does not answer** as "no copy", so 08/13 could still create a duplicate while DR was down. | **Fixed in code (4.7.0), not compiled.** New `BR_ReplicaServersDown`: if any member does not answer, 08 skips the user and 13 plans it as `MEMBER_UNREACHABLE` / `MANUAL`. The reachability cache is reset at the start of every 08 and 13 run. |
 | F2 | High | Agent 09 reports `OK` once the home copy exists. Missing DR replicas never appear in any 09 file. | **Mitigated:** use the report script for coverage and agent 13 (`RecoverCheckReplicas=1`) for replica ID proof. |
 | F3 | Medium | The template `bulkreg.ini` has `MailClusterServers=` (empty) and `RecoverCheckReplicas=0`. If the **live** ini is the same, 03 requests no replicas at all. | **Check the live ini** (R0). It must list all four members. |
 | F4 | Low | `BR_CheckReplicas` counts a replica at a **different path** as OK; it only writes a WARN to the log. | **Open (accepted).** Search the 04/13 debug log for `is at a different path`. The report shows such a file as missing at the expected path and as an orphan where it really is. |
 | F5 | Low | AdminP Create Replica fails when a **non-replica** file already sits at the destination path. 13 reports `FAILED`. | **Manual** (R3, `HOME_MISSING_COPY_ELSEWHERE` steps). |
 | F6 | Low | README said the Admin Guide matches the kit (it is 4.4.0) and implied `MailFileNaming=LASTNAME` (the template uses `SHORTNAME`). | **Fixed** in `README.md`. |
 | F7 | High (RHEL) | The Linux listing script did not follow **symlinked** mail folders (`mail1 -> /mnt/mail1`). Every file in such a folder would have been reported missing. | **Fixed:** `find -L`, plus a warning for Domino `.dir` links. Syntax-checked; not yet run on RHEL. |
-| F8 | Low | The draft headers said `Version 4.6.1 DRAFT`, so `bulkreg.cmd Versions` would have failed. | **Fixed:** headers read `Version 4.6.0 + 4.6.1 DRAFT changes` until the release is built. |
+| F8 | Low | The draft headers said `Version 4.6.1 DRAFT`, so `bulkreg.cmd Versions` would have failed. | **Fixed:** released as 4.7.0; every file now carries 4.7.0. |
 
 ---
 
@@ -119,7 +119,7 @@ Fix rows in the order below. **Always run agent 13 with `DryRun=1, RecoverCheckR
 |---|---|---|---|
 | `NO_MAIL_ITEM` | Critical | Registered, but the Person document has no MailServer/MailFile | Manual: confirm the right server and path, set both items in the Person document, then 08 for that user (scope file `RECON_<run>_gaps.csv`). |
 | `MISSING_EVERYWHERE` | Critical | No copy on any of the 4 members | Agent 13: `DryRun=1` → review the `CREATE_MAIL` row → pilot `RecoverMaxCreates=10`, `DryRun=0`, type `RECOVER` → run again with `RecoverCheckReplicas=1` to request replicas. If the user had mail before, raise a **restore from backup** ticket first: a new file is empty. |
-| `HOME_MISSING_COPY_ELSEWHERE` | Critical | Home server has no copy, but another member does (`CopyFoundOn`) | **Do NOT run 08/13 for these users until the 4.6.1 build is piloted (F1).** 1) Open the surviving copy and confirm it is the user's (title, ACL, recent mail). 2) Confirm the home path is really empty (Admin client > Files tab on the home server); a list the ID could not fully read is not proof. 3) Admin client > Files > select the database on the surviving server > **Database > Create Replica(s)** → home server, **same path**, copy ACL. Or point MailServer at the surviving member if it should become the home server. 4) Re-run 13 `DryRun=1, RecoverCheckReplicas=1` and request the remaining replicas. |
+| `HOME_MISSING_COPY_ELSEWHERE` | Critical | Home server has no copy, but another member does (`CopyFoundOn`) | **Do NOT run 08/13 for these users until the 4.7.0 build is piloted (F1).** 1) Open the surviving copy and confirm it is the user's (title, ACL, recent mail). 2) Confirm the home path is really empty (Admin client > Files tab on the home server); a list the ID could not fully read is not proof. 3) Admin client > Files > select the database on the surviving server > **Database > Create Replica(s)** → home server, **same path**, copy ACL. Or point MailServer at the surviving member if it should become the home server. 4) Re-run 13 `DryRun=1, RecoverCheckReplicas=1` and request the remaining replicas. |
 | `HOME_SHELL` | High | Home copy is under 1 MB (cut-off or empty) | 1) Check it is not still being copied (size growing, AdminP request pending). 2) If a member holds a full copy (`_MB` columns), handle it like `HOME_MISSING_COPY_ELSEWHERE` and do not replace. 3) Otherwise run agent 13 with `RepairRemoveEmptyShells=1` (it only replaces files with no data inside BulkReg folders), then request replicas. |
 | `NO_DR_COPY` | High | Home is fine; **neither** DR member has a copy. The user has no mail if the DC is lost. | Agent 13 with `RecoverCheckReplicas=1`: `DryRun=1` → plan shows `REQUEST_REPLICAS` → `DryRun=0`. On the DR consoles run `tell adminp process all` and watch the Administration Requests database for failures (disk space or ACL errors are common). Re-run R1–R2 after AdminP has run. |
 | `REPLICA_MISSING` | Medium | Home is fine; some members (but not both DR) have no copy | As `NO_DR_COPY`. For one batch only, agent 04 also requests and verifies. |
@@ -127,7 +127,7 @@ Fix rows in the order below. **Always run agent 13 with `DryRun=1, RecoverCheckR
 | `HOME_NOT_IN_CLUSTER` | Info | Home server is not one of the 4 members | Expected only for users homed elsewhere. If unexpected, fix `HomeServers` or the mapping before the next batch. |
 | `UNVERIFIED` | Info | A member had no list | Collect the missing list (R1) and run again. |
 
-**States that appear in agent 13's plan (4.6.1 DRAFT), not in the report:**
+**States that appear in agent 13's plan (since 4.7.0), not in the report:**
 
 | 13 state | Meaning | Action |
 |---|---|---|
@@ -159,7 +159,7 @@ The report files contain user names and mail file paths. Store them in the restr
 
 ## 5. Open follow-ups
 
-- **Build and pilot the 4.6.1 DRAFT** (F1, F1b): in Designer paste `BulkRegAgents` and `BulkRegRecover`, recompile all LotusScript, re-sign. Pilot on 2–3 test users:
+- **Build and pilot 4.7.0** (F1, F1b): in Designer paste `BulkRegAgents` and `BulkRegRecover`, recompile all LotusScript, re-sign. Pilot on 2–3 test users:
   1. Remove a test user's home copy while a DR replica stays. 08 and 13 must report `HOME_MISSING_COPY_ELSEWHERE` and create nothing.
   2. Stop one DR server (test window) with a test user whose mail file is missing everywhere. 08 must skip and 13 must plan `MEMBER_UNREACHABLE`; nothing is created.
   3. With all members up, a user missing everywhere is created and replicas are requested as before.

@@ -1,6 +1,6 @@
 <#
 =====================================================================
- BulkReg_CollectEvidence.ps1 - BulkReg 4.5.0 - READ-ONLY evidence pack of ONE machine
+ BulkReg_CollectEvidence.ps1 - BulkReg 4.7.0 - READ-ONLY evidence pack of ONE machine
  Run it once on EACH machine that ever ran BulkReg (normal, non-elevated PowerShell).
 
  It never changes BulkReg, Domino or any BulkReg file. It only reads, and writes a new pack folder.

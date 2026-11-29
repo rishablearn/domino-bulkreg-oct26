@@ -1,11 +1,12 @@
 # BulkReg – Bulk registration of DirSync users in HCL Domino (ID Vault)
 
-BulkReg 4.6.0 · run from the **HCL Domino Administrator client on Windows** · Domino 14.x
+BulkReg 4.7.0 · run from the **HCL Domino Administrator client on Windows** · Domino 14.x
 **Full step-by-step guide (start here):** `docs/BulkReg_Admin_Guide.html` (last updated for 4.4.0; the release notes below and `CHANGELOG.md` cover what changed since). It assumes nothing exists and walks through every click: directory roles, CA/RA, ID Vault, Security Settings, explicit policy, folders, config, bulkreg.nsf, library, agents, signing, then each batch.
 
 ## Runbooks (start here for operations)
-- **`RUNBOOK-2-daily-operations.md`**: every working day. Start-of-day checks, registering a batch step by step (01 → 02 → review → 03 dry/live → 08 dry/live → 04 → passwords), end-of-day, weekly and monthly tasks, quick fixes. HTML: `docs/BulkReg_Runbook_2_Daily_Operations.html`.
-- **`RUNBOOK-1-check-reconcile-repair.md`**: when something is wrong or unknown. One fixed sequence: Prepare → Check (read-only) → Decide → Repair (11, manual cluster fixes, 12, 13, AdminP replicas, 02/03, optional 14) → Verify, with exit criteria and a ticket record. HTML: `docs/BulkReg_Runbook_1_Check_Reconcile_Repair.html`.
+- **`RUNBOOK-2-daily-operations.md`**: every working day. Start-of-day checks, registering a batch step by step (01 → 02 → review → 03 dry/live → 08 dry/live → 04 → passwords), end-of-day, weekly and monthly tasks, quick fixes.
+- **`RUNBOOK-1-check-reconcile-repair.md`**: when something is wrong or unknown. One fixed sequence: Prepare → Check (read-only) → Decide → Repair (11, manual cluster fixes, 12, 13, AdminP replicas, 02/03, optional 14) → Verify, with exit criteria and a ticket record.
+- **Both runbooks on one HTML page:** `docs/BulkReg_Runbooks.html` (built by `python3 scripts/build_docs_html.py`).
 
 ## Mail cluster reconciliation (2 DC + 2 DR)
 - **`RUNBOOK-cluster-reconciliation.md`**: which existing agents cover the cluster (09, 04, 13), the review findings and their status, and the step-by-step procedure for RHEL servers with 2 home servers (DC) + 2 DR, with the remediation for each status. HTML: `docs/BulkReg_Runbook_Cluster_Reconciliation.html` (built by `python3 scripts/build_docs_html.py`). New read-only helper **`scripts/windows/BulkReg_ClusterReconcile.ps1`** builds one user x member matrix (DC/DR copies, status, remediation, orphans, coverage, HTML report) from `RECON_<run>_all.csv` (agent 09) and the per-server mail lists. Tested on synthetic data only.
@@ -178,7 +179,7 @@ Department;Sales*;DominoADMail/Demo;Sales;-;BR-Sales;;
 
 ## Kit contents
 ```
-VERSION      current release (4.6.0)   ·   CHANGELOG.md   release history
+VERSION      current release (4.7.0)   ·   CHANGELOG.md   release history
 config/      bulkreg.ini, server_mapping.csv (templates – no secrets)
 lotusscript/ BulkRegCommon.lss + BulkRegAgents.lss    (the code of the manual agents)
              Agent00_SetUpLogDatabase, Agent01_Preflight ... Agent05_ExportToBatchRegFile,

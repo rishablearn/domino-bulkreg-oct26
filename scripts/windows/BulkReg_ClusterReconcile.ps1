@@ -1,6 +1,6 @@
 <#
 =====================================================================
- BulkReg_ClusterReconcile.ps1 - BulkReg 4.6.0 - cross-cluster mail file reconciliation (READ-ONLY)
+ BulkReg_ClusterReconcile.ps1 - BulkReg 4.7.0 - cross-cluster mail file reconciliation (READ-ONLY)
 
  Answers, for EVERY registered user, "is the mail file on ALL members of the mail cluster?" - e.g. 2 servers in
  the DC and 2 in DR - and lists the files on each member that no user owns. Agent 09 only checks the HOME server;

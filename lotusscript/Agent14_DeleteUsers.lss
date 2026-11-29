@@ -1,6 +1,6 @@
 '=====================================================================
 ' Agent name : BulkReg\14 - Delete Users
-' Version    : 4.7.0 DRAFT  (libraries BulkRegCommon + BulkRegAgents + BulkRegDelete)
+' Version    : 4.7.0  (BulkReg release; libraries BulkRegCommon + BulkRegAgents + BulkRegDelete 4.7.0)
 ' Code       : ALL logic is in the script library BulkRegDelete (BR_RunDeleteUsers).
 '              This agent only calls it, so it never changes between releases.
 '

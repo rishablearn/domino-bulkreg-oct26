@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>BulkReg Runbook 1: check, reconcile, repair 4.6.0</title>
+<title>BulkReg Runbooks: repair and daily operations 4.7.0</title>
 <style>
 :root{
   --bg:#F7F7FC; --surface:#FFFFFF; --fg:#14142B; --muted:#5B6275; --line:#DCE6F0;
@@ -93,19 +93,43 @@ footer{color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);padd
 </head>
 <body>
 <header class="band"><div class="in">
-  <div class="eyebrow">HCL Software &middot; BulkReg 4.6.0</div>
-  <h1>RUNBOOK 1: Check, reconcile and repair (in sequence)</h1>
-  <p>Applies to BulkReg <strong>4.6.0</strong> (+ the 4.6.1 DRAFT changes in <code>BulkRegAgents</code> / <code>BulkRegRecover</code>). Environment: one mail cluster of 4 RHEL servers (DC1, DC2 = home servers; DR1, DR2 = replicas), agents run from the Windows Domino Administrator client.</p>
-  <div class="meta"><span>Version 4.6.0</span><span>October 2026</span><span>Internal &ndash; confidential</span><span>Not yet tested against Domino</span></div>
+  <div class="eyebrow">HCL Software &middot; BulkReg 4.7.0</div>
+  <h1>BulkReg runbooks</h1>
+  <p>Both runbooks on one page. <strong>Runbook 2</strong> is the routine for every working day. <strong>Runbook 1</strong> is the fixed sequence when something is wrong or unknown: check, reconcile, repair, verify.</p>
+  <div class="meta"><span>Version 4.7.0</span><span>October 2026</span><span>Internal &ndash; confidential</span><span>Not yet tested against Domino</span></div>
   <div class="tools"><button type="button" class="menu">Contents</button><button type="button" id="print">Print / save as PDF</button></div>
 </div></header>
 <div class="wrap">
-<nav class="toc" aria-label="Contents"><input type="search" placeholder="Filter contents" aria-label="Filter contents"><ul><li><a href="#overview">Overview</a></li><li><a href="#a-prepare-read-only">A. Prepare (read-only)</a></li><li><a href="#b-check-read-only">B. Check (read-only)</a></li><li><a href="#c-decide-read-only">C. Decide (read-only)</a></li><li><a href="#d-repair-change-window-most-severe-first">D. Repair (change window, most severe first)</a><ul><li><a href="#d1-close-or-resume-stuck-batches-agent-11">D1. Close or resume stuck batches (agent 11)</a></li><li><a href="#d2-bring-every-cluster-member-back">D2. Bring every cluster member back</a></li><li><a href="#d3-manual-fixes-one-user-at-a-time-domino-administrator">D3. Manual fixes (one user at a time, Domino Administrator)</a></li><li><a href="#d4-duplicates-agent-12">D4. Duplicates (agent 12)</a></li><li><a href="#d5-cut-off-mail-files-home_shell">D5. Cut-off mail files (HOME_SHELL)</a></li><li><a href="#d6-create-missing-mail-files-agent-13">D6. Create missing mail files (agent 13)</a></li><li><a href="#d7-missing-replicas-on-dcdr-members">D7. Missing replicas on DC/DR members</a></li><li><a href="#d8-register-users-still-not-registered">D8. Register users still not registered</a></li><li><a href="#d9-optional-delete-failed-users-and-orphan-files">D9. Optional: delete failed users and orphan files</a></li></ul></li><li><a href="#e-verify-and-close-read-only">E. Verify and close (read-only)</a></li></ul><div class="other">Also: <a href="BulkReg_PostDeploy_Playbook_4.5.0.html">Post-deploy playbook</a> &middot; <a href="BulkReg_Deploy_4.5.0.html">Deployment steps</a> &middot; <a href="BulkReg_Guide_Merge_To_Single_Machine.html">Guide: merge to one machine</a> &middot; <a href="BulkReg_Guide_Reconcile_Duplicates.html">Guide: reconcile and duplicates</a> &middot; <a href="BulkReg_Deploy_4.6.0.html">Deployment steps 4.6.0</a> &middot; <a href="BulkReg_SOP_Recover_Failed_Users.html">SOP: recover failed users</a> &middot; <a href="BulkReg_Runbook_Cluster_Reconciliation.html">Runbook: cluster reconciliation</a> &middot; <a href="BulkReg_Runbook_2_Daily_Operations.html">Runbook 2: daily operations</a></div></nav>
+<nav class="toc" aria-label="Contents"><input type="search" placeholder="Filter contents" aria-label="Filter contents"><ul><li><a href="#runbook-1">RUNBOOK 1: Check, reconcile and repair (in sequence)</a><ul><li><a href="#overview">Overview</a></li><li><a href="#a-prepare-read-only">A. Prepare (read-only)</a></li><li><a href="#b-check-read-only">B. Check (read-only)</a></li><li><a href="#c-decide-read-only">C. Decide (read-only)</a></li><li><a href="#d-repair-change-window-most-severe-first">D. Repair (change window, most severe first)</a></li><li><a href="#e-verify-and-close-read-only">E. Verify and close (read-only)</a></li></ul></li><li><a href="#runbook-2">RUNBOOK 2: Daily operations</a><ul><li><a href="#day-at-a-glance">Day at a glance</a></li><li><a href="#s-start-of-day-read-only-10-min">S. Start of day (read-only, 10 min)</a></li><li><a href="#r-register-new-users-one-batch">R. Register new users (one batch)</a></li><li><a href="#n-end-of-day-10-min">N. End of day (10 min)</a></li><li><a href="#w-weekly-read-only-health-check">W. Weekly (read-only health check)</a></li><li><a href="#m-monthly">M. Monthly</a></li><li><a href="#quick-fixes">Quick fixes</a></li></ul></li></ul><div class="other">Also: <a href="BulkReg_PostDeploy_Playbook_4.5.0.html">Post-deploy playbook</a> &middot; <a href="BulkReg_Deploy_4.5.0.html">Deployment steps</a> &middot; <a href="BulkReg_Guide_Merge_To_Single_Machine.html">Guide: merge to one machine</a> &middot; <a href="BulkReg_Guide_Reconcile_Duplicates.html">Guide: reconcile and duplicates</a> &middot; <a href="BulkReg_Deploy_4.6.0.html">Deployment steps 4.6.0</a> &middot; <a href="BulkReg_SOP_Recover_Failed_Users.html">SOP: recover failed users</a> &middot; <a href="BulkReg_Runbook_Cluster_Reconciliation.html">Runbook: cluster reconciliation</a></div></nav>
 <main>
 
-<p>Use this runbook when something is wrong or unknown: after a failed or stopped run, after a merge of machines, before an audit, or when the weekly check (Runbook 2, W1) shows gaps. For normal daily registration use <strong><a href="BulkReg_Runbook_2_Daily_Operations.html"><code>RUNBOOK-2-daily-operations.md</code></a></strong>.</p>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>Situation</th>
+<th>Use</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Normal working day: register new users, start/end-of-day checks</td>
+<td><a href="#runbook-2">Runbook 2: daily operations</a></td>
+</tr>
+<tr>
+<td>Weekly health check</td>
+<td><a href="#runbook-2">Runbook 2, W1</a> (runs Runbook 1, phase B)</td>
+</tr>
+<tr>
+<td>A check fails; users missing, duplicated or half-registered; after a stopped run, a merge or before an audit</td>
+<td><a href="#runbook-1">Runbook 1: check, reconcile, repair</a></td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="runbook-1">RUNBOOK 1: Check, reconcile and repair (in sequence)</h2>
+<p>Applies to BulkReg <strong>4.7.0</strong>. Environment: one mail cluster of 4 RHEL servers (DC1, DC2 = home servers; DR1, DR2 = replicas), agents run from the Windows Domino Administrator client.</p>
+<p>Use this runbook when something is wrong or unknown: after a failed or stopped run, after a merge of machines, before an audit, or when the weekly check (Runbook 2, W1) shows gaps. For normal daily registration use <strong><a href="#runbook-2"><code>RUNBOOK-2-daily-operations.md</code></a></strong>.</p>
 <div class="call"><b class="l">Note</b><div>
-<p><strong>Not yet run against production.</strong> Agents 12, 13, 14 and the 4.6.1 DRAFT changes have not been compiled or piloted. The report script was tested on synthetic data only. Pilot every live step on 2–3 test users first.</p>
+<p><strong>Not yet run against production.</strong> Agents 12, 13, 14 and the 4.7.0 changes to 08/13 have not been compiled or piloted. The report script was tested on synthetic data only. Pilot every live step on 2–3 test users first.</p>
 </div></div>
 <p><strong>Golden rules</strong></p>
 <ol>
@@ -117,7 +141,7 @@ footer{color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);padd
 </ol>
 <p><strong>Detail for every status and tool:</strong> <a href="BulkReg_Runbook_Cluster_Reconciliation.html"><code>RUNBOOK-cluster-reconciliation.md</code></a> (cluster), <a href="BulkReg_SOP_Recover_Failed_Users.html"><code>SOP-recover-failed-users.md</code></a> (13), <a href="BulkReg_Guide_Reconcile_Duplicates.html"><code>GUIDE-reconcile-duplicates.md</code></a> (12), <code>SOP-delete-failed-users.md</code> (14).</p>
 <hr />
-<h2 id="overview">Overview</h2>
+<h3 id="overview">Overview</h3>
 <div class="tw"><table>
 <thead>
 <tr>
@@ -162,7 +186,7 @@ footer{color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);padd
 </table></div>
 <p>Record every count in the change ticket as you go (table in E4).</p>
 <hr />
-<h2 id="a-prepare-read-only">A. Prepare (read-only)</h2>
+<h3 id="a-prepare-read-only">A. Prepare (read-only)</h3>
 <div class="tw"><table>
 <thead>
 <tr>
@@ -205,7 +229,7 @@ footer{color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);padd
 </tbody>
 </table></div>
 <hr />
-<h2 id="b-check-read-only">B. Check (read-only)</h2>
+<h3 id="b-check-read-only">B. Check (read-only)</h3>
 <div class="tw"><table>
 <thead>
 <tr>
@@ -253,7 +277,7 @@ footer{color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);padd
 </tbody>
 </table></div>
 <hr />
-<h2 id="c-decide-read-only">C. Decide (read-only)</h2>
+<h3 id="c-decide-read-only">C. Decide (read-only)</h3>
 <p><strong>C1. Sort every problem into one repair step.</strong> Use this table; work top to bottom.</p>
 <div class="tw"><table>
 <thead>
@@ -337,9 +361,9 @@ footer{color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);padd
 - Vault inconsistencies across many users, unexpected IDs or certificates.</p>
 <p><strong>C3. Get approvals</strong> in the ticket: change window for D; business owner sign-off for D4 (removals) and D9 (deletions), with name and date.</p>
 <hr />
-<h2 id="d-repair-change-window-most-severe-first">D. Repair (change window, most severe first)</h2>
+<h3 id="d-repair-change-window-most-severe-first">D. Repair (change window, most severe first)</h3>
 <p>Before each live step: <code>DryRun=0</code>. After it: <code>DryRun=1</code> (<code>bulkreg.cmd DryRun Off</code> / <code>DryRun On</code>). If Notes slows down or hangs, close it completely, reopen, and run the same agent again: every agent resumes.</p>
-<h3 id="d1-close-or-resume-stuck-batches-agent-11">D1. Close or resume stuck batches (agent 11)</h3>
+<h4 id="d1-close-or-resume-stuck-batches-agent-11">D1. Close or resume stuck batches (agent 11)</h4>
 <p>Open or stopped batches block 02, 12 and 14 for their users.
 1. For each batch from B2, choose one action in <strong>11 - Batch Manager</strong>:
    - <code>RESUME &lt;id&gt;</code> → then run <strong>03 - Register Batch</strong> on that batch (registered users are skipped), <strong>or</strong>
@@ -347,12 +371,12 @@ footer{color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);padd
    - <code>CLOSE &lt;id&gt;</code> → marks it done without registering the rest (users become free for 02).
 2. Type <code>YES</code> when asked.
 3. Check: 11 (empty action) shows no <code>OPEN</code> or <code>STOPPED</code> batch you did not intend.</p>
-<h3 id="d2-bring-every-cluster-member-back">D2. Bring every cluster member back</h3>
+<h4 id="d2-bring-every-cluster-member-back">D2. Bring every cluster member back</h4>
 <ol>
 <li><code>show cluster</code> on a DC console. Restart or fix any member that does not answer.</li>
 <li><strong>Do not run 08 or 13 live until all four answer.</strong> Then repeat B3–B6 so the plan reflects the healthy cluster.</li>
 </ol>
-<h3 id="d3-manual-fixes-one-user-at-a-time-domino-administrator">D3. Manual fixes (one user at a time, Domino Administrator)</h3>
+<h4 id="d3-manual-fixes-one-user-at-a-time-domino-administrator">D3. Manual fixes (one user at a time, Domino Administrator)</h4>
 <p><strong><code>NO_MAIL_ITEM</code>:</strong>
 1. Decide the correct home server and path (<code>mail&lt;N&gt;/&lt;shortname&gt;.nsf</code>).
 2. Set <code>MailServer</code> and <code>MailFile</code> in the Person document.
@@ -362,7 +386,7 @@ footer{color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);padd
 2. On the home server, Files tab: confirm the path is really empty.
 3. Files tab on the surviving server → select the database → <strong>Database &gt; Create Replica(s)</strong> → home server, <strong>same path</strong>, copy ACL. (Or point <code>MailServer</code> at the surviving member if it should become home.)
 4. Wait for the replica to finish; check its size.</p>
-<h3 id="d4-duplicates-agent-12">D4. Duplicates (agent 12)</h3>
+<h4 id="d4-duplicates-agent-12">D4. Duplicates (agent 12)</h4>
 <ol>
 <li><code>bulkreg.ini</code>: <code>DuplicateDeleteMethod=ADMINP</code>, <code>DuplicateMustMatch=name,short,inet,first,last</code>, <code>DuplicateMaxDelete=25</code>.</li>
 <li><code>DryRun=1</code>, run <strong>12 - Remove Duplicates</strong>, input <code>RECON_&lt;run&gt;_duplicates.csv</code>. Read <code>DEDUP_DRYRUN_&lt;run&gt;.csv</code>.</li>
@@ -372,33 +396,33 @@ footer{color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);padd
 <li><code>SKIP_*</code> rows and <code>REVIEW</code> / <code>IDFILE_*</code> rows: manual decision by the Domino owner (see <a href="BulkReg_Guide_Reconcile_Duplicates.html"><code>GUIDE-reconcile-duplicates.md</code></a>).</li>
 <li>Wait for AdminP (Administration Requests database), then run <strong>09 - Reconcile</strong> again.</li>
 </ol>
-<h3 id="d5-cut-off-mail-files-home_shell">D5. Cut-off mail files (<code>HOME_SHELL</code>)</h3>
+<h4 id="d5-cut-off-mail-files-home_shell">D5. Cut-off mail files (<code>HOME_SHELL</code>)</h4>
 <ol>
 <li>Make sure the file is not still being copied (size growing, AdminP request pending).</li>
 <li>If another member holds a full copy (<code>_MB</code> columns), treat it as D3 <code>HOME_MISSING_COPY_ELSEWHERE</code>. Do not replace.</li>
 <li>Otherwise set <code>RepairRemoveEmptyShells=1</code> for the D6 run (only files with no data in BulkReg mail folders are replaced). Set it back to <code>0</code> after D6.</li>
 </ol>
-<h3 id="d6-create-missing-mail-files-agent-13">D6. Create missing mail files (agent 13)</h3>
+<h4 id="d6-create-missing-mail-files-agent-13">D6. Create missing mail files (agent 13)</h4>
 <p>Precondition: D2 done (all 4 members up), D3 done, <code>MailTemplate</code> set.
 1. <code>DryRun=1</code>, <code>RecoverCheckReplicas=1</code>, run <strong>13 - Recover Users</strong>. Read <code>RECOVER_&lt;run&gt;_plan.csv</code>. <code>Include=Y</code> rows will be fixed; <code>MANUAL</code> rows go back to C1.
 2. <strong>Pilot:</strong> add <code>RecoverMaxCreates=10</code>, <code>DryRun=0</code>, run 13, type <code>RECOVER</code>. Open 2–3 of the new mail files (title, ACL, owner).
 3. Remove <code>RecoverMaxCreates</code>. Run 13 live again. It stops by itself after 250 files or 60 minutes: <strong>close Notes, reopen, run 13 again</strong> until it says nothing to do.
 4. <code>DryRun=1</code>.</p>
-<h3 id="d7-missing-replicas-on-dcdr-members">D7. Missing replicas on DC/DR members</h3>
+<h4 id="d7-missing-replicas-on-dcdr-members">D7. Missing replicas on DC/DR members</h4>
 <ol>
 <li>Agent 13 in D6 already requested them (<code>RecoverCheckReplicas=1</code>). If you skipped D6: <code>DryRun=1</code> run 13 → plan shows <code>REQUEST_REPLICAS</code> → <code>DryRun=0</code>, run 13, type <code>RECOVER</code> → <code>DryRun=1</code>.</li>
 <li>On each receiving server console: <code>tell adminp process all</code>.</li>
 <li>Watch the Administration Requests database for errors (disk space, ACL).</li>
 <li><code>REPLICA_SIZE_DRIFT</code> only: wait one replication cycle; if still there, <code>replicate &lt;server&gt; &lt;path&gt;</code> from the console. Escalate after 24 h.</li>
 </ol>
-<h3 id="d8-register-users-still-not-registered">D8. Register users still not registered</h3>
+<h4 id="d8-register-users-still-not-registered">D8. Register users still not registered</h4>
 <p>Follow <strong>Runbook 2, steps R1–R11</strong> (01 → 02 → review → 03 dry → 03 live → 08 dry → 08 live → 04 → passwords) for the users 13 reported as ready for 02, and for <code>REMAINDER</code> batches from D1.</p>
-<h3 id="d9-optional-delete-failed-users-and-orphan-files">D9. Optional: delete failed users and orphan files</h3>
+<h4 id="d9-optional-delete-failed-users-and-orphan-files">D9. Optional: delete failed users and orphan files</h4>
 <p>Only with written business-owner approval and a fresh <code>names.nsf</code> backup.
 - <strong>Failed, unregistered users:</strong> follow <code>SOP-delete-failed-users.md</code> (agent 14: CSV with <code>NoteID</code>, <code>Include</code>; dry run; <code>DeleteUserMaxPerRun=5</code>; live, type <code>DELETEUSERS</code>).
 - <strong>Orphan files</strong> (<code>3_orphans.csv</code>): under 1 MB → delete through AdminP after approval. With data → find the owner first (title, ACL, last modified). An orphan listed on several members (<code>AlsoOn</code>) is one replica set: handle it once.</p>
 <hr />
-<h2 id="e-verify-and-close-read-only">E. Verify and close (read-only)</h2>
+<h3 id="e-verify-and-close-read-only">E. Verify and close (read-only)</h3>
 <div class="tw"><table>
 <thead>
 <tr>
@@ -483,7 +507,302 @@ footer{color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);padd
 </tbody>
 </table></div>
 <p>Keep as evidence in <code>C:\BulkReg\reconcile\</code> (restricted): the final <code>CLUSTER_&lt;time&gt;</code> folder, the 13 plan, the 12/14 dry-run and live CSVs, the approvals. These files hold user names: do not e-mail them outside the admin team.</p>
-<footer>BulkReg 4.6.0 &middot; Runbook 1: check, reconcile, repair &middot; generated from <code>RUNBOOK-1-check-reconcile-repair.md</code> by <code>scripts/build_docs_html.py</code>. Edit the Markdown file and rebuild. Contains internal procedures: keep on approved internal storage.</footer>
+<h2 id="runbook-2">RUNBOOK 2: Daily operations</h2>
+<p>Applies to BulkReg <strong>4.7.0</strong>. Environment: one mail cluster of 4 RHEL servers (DC1, DC2 = home servers; DR1, DR2 = replicas), agents run from bulkreg.nsf &gt; <strong>Actions &gt; BulkReg</strong> in the Windows Domino Administrator client.</p>
+<p>Use this runbook every working day to register new DirSync users and keep the system healthy. If a check below fails, or users are missing, duplicated or half-registered, switch to <strong><a href="#runbook-1"><code>RUNBOOK-1-check-reconcile-repair.md</code></a></strong>.</p>
+<div class="call"><b class="l">Note</b><div>
+<p><strong>Not yet run against production.</strong> Do the 2-user pilot (first time only, step R0) before the first real batch.</p>
+</div></div>
+<p><strong>Golden rules</strong></p>
+<ol>
+<li><code>DryRun=1</code> is the normal state. It is <code>0</code> only while one live run (03, 08 or 10) runs, then straight back to <code>1</code>. Agents 08 and 10 read <code>DryRun</code> from the ini: there is no separate dry-run question.</li>
+<li>Every live run asks you to type a word (the batch ID, <code>REPAIR</code>). Type it only after you have read the dry-run result.</li>
+<li>One batch at a time per machine. A batch is registered live only once.</li>
+<li>To stop: <code>scripts\windows\bulkreg.cmd Stop</code>. To continue later: <code>bulkreg.cmd Unstop</code>, then run the same agent again (it resumes).</li>
+<li>Passwords, ID files and batch files contain secrets or personal data. They stay in <code>C:\BulkReg\</code>; never e-mail or commit them.</li>
+</ol>
+<p>Helper commands below are run in a Command Prompt on the workstation from the kit folder: <code>scripts\windows\bulkreg.cmd &lt;command&gt;</code>.</p>
+<hr />
+<h3 id="day-at-a-glance">Day at a glance</h3>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>When</th>
+<th>Steps</th>
+<th>Time (rough)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Start of day</td>
+<td>S1–S5</td>
+<td>10 min</td>
+</tr>
+<tr>
+<td>Register new users (per batch)</td>
+<td>R1–R11</td>
+<td>1–3 h per 1,000 users</td>
+</tr>
+<tr>
+<td>End of day</td>
+<td>N1–N4</td>
+<td>10 min</td>
+</tr>
+<tr>
+<td>Weekly</td>
+<td>W1–W2</td>
+<td>1–2 h</td>
+</tr>
+<tr>
+<td>Monthly</td>
+<td>M1–M2</td>
+<td>30 min</td>
+</tr>
+</tbody>
+</table></div>
+<hr />
+<h3 id="s-start-of-day-read-only-10-min">S. Start of day (read-only, 10 min)</h3>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>#</th>
+<th>Do</th>
+<th>OK when</th>
+<th>If not</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>S1</td>
+<td><code>bulkreg.cmd Check</code></td>
+<td>No errors</td>
+<td>Fix the reported item</td>
+</tr>
+<tr>
+<td>S2</td>
+<td><code>bulkreg.cmd Batches</code></td>
+<td>No batch <code>OPEN</code> or <code>STOPPED HALF WAY</code> from an earlier day</td>
+<td>Finish it (R6 again, it resumes) or see Runbook 1, D1</td>
+</tr>
+<tr>
+<td>S3</td>
+<td>Open <code>bulkreg.ini</code>: <code>DryRun=1</code>. No <code>STOP.txt</code> left (<code>bulkreg.cmd Unstop</code> if you no longer need it).</td>
+<td>Both true</td>
+<td>Correct it</td>
+</tr>
+<tr>
+<td>S4</td>
+<td>On a DC server console: <code>show cluster</code></td>
+<td>All 4 members reachable</td>
+<td><strong>Do not register today.</strong> Fix the server, or escalate</td>
+</tr>
+<tr>
+<td>S5</td>
+<td>Log database <code>bulkreg_log.nsf</code>, view <strong>6 - Problems</strong>: entries since yesterday</td>
+<td>Nothing new and unexplained</td>
+<td>Read the entry; if users are affected use Runbook 1</td>
+</tr>
+</tbody>
+</table></div>
+<hr />
+<h3 id="r-register-new-users-one-batch">R. Register new users (one batch)</h3>
+<p><strong>R0. First time only:</strong> run R1–R11 once with a <strong>2-user pilot</strong> batch (set <code>Include=N</code> on all other rows in R3). Check both users fully before the first real batch.</p>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>#</th>
+<th>Do</th>
+<th>Check</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>R1</td>
+<td>Run <strong>01 - Preflight Check</strong>.</td>
+<td>0 errors. Create any mail folder listed in <code>C:\BulkReg\audit\BulkReg_Preflight_&lt;run&gt;_mailfolders.txt</code> on <strong>all 4</strong> servers before going on.</td>
+</tr>
+<tr>
+<td>R2</td>
+<td>Run <strong>02 - Build Batch</strong>.</td>
+<td><code>C:\BulkReg\batches\BATCH-&lt;id&gt;.csv</code> + <code>_summary.txt</code>. Nothing registered yet. Users without an Internet address are in <code>…_skipped_no_internet_address.csv</code> (picked up automatically once AD provides it).</td>
+</tr>
+<tr>
+<td>R3</td>
+<td><strong>Review</strong> <code>BATCH-&lt;id&gt;.csv</code> in Excel: names (<code>NotesName</code>, <code>FullNameAfter</code>), <code>HomeServer</code>, <code>MailFile</code>, policy. Set <code>Include=N</code> for anyone who must not be registered. Save as <strong>CSV UTF-8</strong>.</td>
+<td>You would sign this list off</td>
+</tr>
+<tr>
+<td>R4</td>
+<td><code>DryRun=1</code>. Run <strong>03 - Register Batch</strong>, choose the reviewed file.</td>
+<td><code>BATCH-&lt;id&gt;_dryrun_&lt;run&gt;.csv</code>: every <code>Include=Y</code> row is <code>WOULD_REGISTER</code></td>
+</tr>
+<tr>
+<td>R5</td>
+<td><code>bulkreg.cmd DryRun Off</code></td>
+<td><code>DryRun=0</code></td>
+</tr>
+<tr>
+<td>R6</td>
+<td>Run <strong>03 - Register Batch</strong>, same file. Type the <strong>batch ID</strong> when asked (and the certifier password if asked).</td>
+<td><code>BATCH-&lt;id&gt;_results.csv</code>, batch <code>DONE</code>. If it stops (STOP.txt, hang, time-out): close Notes, reopen, run 03 again: it resumes</td>
+</tr>
+<tr>
+<td>R7</td>
+<td><code>bulkreg.cmd DryRun On</code></td>
+<td><code>DryRun=1</code></td>
+</tr>
+<tr>
+<td>R8</td>
+<td><strong>Create the mail files</strong> (needed because <code>MailFileDeferred=1</code>). Dry run: run <strong>08 - Repair Missing Mail Files</strong>, scope = path of <code>BATCH-&lt;id&gt;.csv</code>.</td>
+<td><code>*_mailrepair_DRYRUN_&lt;run&gt;.csv</code>: one <code>WOULD_CREATE</code> per registered user of the batch</td>
+</tr>
+<tr>
+<td>R9</td>
+<td><code>bulkreg.cmd DryRun Off</code>. Run <strong>08</strong> again, same scope, type <code>REPAIR</code>. Then <code>bulkreg.cmd DryRun On</code>.</td>
+<td><code>MAIL_CREATED</code> (or <code>CREATED_PENDING</code> while AdminP works) for every user. Until this is done, mail for these users cannot be delivered. <code>DryRun=1</code> again</td>
+</tr>
+<tr>
+<td>R10</td>
+<td>Run <strong>04 - Verify Registration and Vault</strong>, choose the batch.</td>
+<td>Every user <code>REGISTERED</code>, <code>IN_VAULT</code>, <code>MAILFILE_OK</code>. <code>REPLICAS_OK</code> may take until the next AdminP cycle: run 04 again later (N1)</td>
+</tr>
+<tr>
+<td>R11</td>
+<td>Hand over the initial passwords from <code>C:\BulkReg\secure\</code> through your normal secure process, then <code>bulkreg.cmd PurgeSecrets</code>.</td>
+<td><code>secure\</code> empty for this batch</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Next batch:</strong> start again at R2 (R1 only if config or folders changed).</p>
+<p><strong>Tips for large batches:</strong> set <code>BatchSize=250</code> and <code>MailCreateMaxPerRun=250</code> in <code>bulkreg.ini</code>. Each run then ends by itself; close and reopen Notes between runs. This keeps the Notes client from running out of handles.</p>
+<hr />
+<h3 id="n-end-of-day-10-min">N. End of day (10 min)</h3>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>#</th>
+<th>Do</th>
+<th>OK when</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>N1</td>
+<td>Run <strong>04 - Verify</strong> again for today's batches.</td>
+<td><code>REPLICAS_OK</code> for every user. Still missing after 24 h → Runbook 1 (D7)</td>
+</tr>
+<tr>
+<td>N2</td>
+<td><code>bulkreg.cmd Batches</code></td>
+<td>Today's batches <code>DONE</code>; nothing <code>OPEN</code> or <code>STOPPED HALF WAY</code> overnight unless planned</td>
+</tr>
+<tr>
+<td>N3</td>
+<td><code>bulkreg.ini</code>: <code>DryRun=1</code>. <code>C:\BulkReg\secure\</code> holds no handed-over passwords.</td>
+<td>Both true</td>
+</tr>
+<tr>
+<td>N4</td>
+<td>Note in the daily log / ticket: batch IDs, users registered, errors, open items.</td>
+<td>Written</td>
+</tr>
+</tbody>
+</table></div>
+<hr />
+<h3 id="w-weekly-read-only-health-check">W. Weekly (read-only health check)</h3>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>#</th>
+<th>Do</th>
+<th>OK when</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>W1</td>
+<td>Run <strong>Runbook 1, phase B (Check)</strong>: mail lists from the 4 servers, 09 - Reconcile, cluster report.</td>
+<td><code>2_exceptions.csv</code> has no Critical or High rows; coverage 100 % on all 4 members; <code>_duplicates.csv</code> has no new <code>DO_NOT_REGISTER</code> rows</td>
+</tr>
+<tr>
+<td>W2</td>
+<td>Anything not OK in W1</td>
+<td>Plan a change window and run <strong>Runbook 1, phases C–E</strong></td>
+</tr>
+</tbody>
+</table></div>
+<hr />
+<h3 id="m-monthly">M. Monthly</h3>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>#</th>
+<th>Do</th>
+<th>OK when</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>M1</td>
+<td><strong>10 - Audit Log Maintenance</strong>: with <code>DryRun=1</code> first (reports only), then <code>DryRun=0</code>, run again, type <code>PURGE</code>, then <code>DryRun=1</code>. Retention (<code>LogEntryRetentionDays</code>, <code>LogAuditRetentionDays</code>, <code>AuditFolderRetentionDays</code>) must be agreed with audit/compliance.</td>
+<td>Old log documents exported to CSV, verified, then purged</td>
+</tr>
+<tr>
+<td>M2</td>
+<td><code>bulkreg.cmd IniCompare</code> after any kit update, and <code>bulkreg.cmd Versions</code>.</td>
+<td>No missing keys, versions match <code>VERSION</code></td>
+</tr>
+</tbody>
+</table></div>
+<hr />
+<h3 id="quick-fixes">Quick fixes</h3>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>Symptom</th>
+<th>Likely cause</th>
+<th>Fix</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>02 builds nothing</td>
+<td>Users held by an open/stopped batch, duplicates, or no Internet address</td>
+<td><code>bulkreg.cmd Batches</code>; finish or close old batches (Runbook 1, D1). Then 13 dry run shows the reason per user</td>
+</tr>
+<tr>
+<td>03 stops mid-batch</td>
+<td><code>STOP.txt</code>, Notes hang, time-out</td>
+<td><code>bulkreg.cmd Unstop</code>, close and reopen Notes, run 03 on the same file: it resumes</td>
+</tr>
+<tr>
+<td>03 stops at a wrong name</td>
+<td>Name in the batch file differs from the directory</td>
+<td>Correct or exclude the row (<code>Include=N</code>), save, dry run again</td>
+</tr>
+<tr>
+<td>04 shows <code>REPLICAS_MISSING</code> after 24 h</td>
+<td>AdminP backlog, disk or ACL on the DR server</td>
+<td><code>tell adminp process all</code> on that server; check Administration Requests; otherwise Runbook 1, D7</td>
+</tr>
+<tr>
+<td>04 shows <code>NOT_IN_VAULT</code></td>
+<td>Policy or vault problem</td>
+<td><strong>Do not run 03 again for the user.</strong> Check the policy and the vault; escalate to the Domino owner</td>
+</tr>
+<tr>
+<td>Notes very slow or hangs after hours</td>
+<td>Long single client session</td>
+<td>Close Notes completely, reopen, run again. Use smaller <code>BatchSize</code> / <code>MailCreateMaxPerRun</code></td>
+</tr>
+<tr>
+<td>Unexpected IDs, certificates, or a password/ID file outside its folder</td>
+<td>Possible security incident</td>
+<td><code>bulkreg.cmd Stop</code>, do not fix it yourself, call the Domino / security owner</td>
+</tr>
+</tbody>
+</table></div>
+<footer>BulkReg 4.7.0 &middot; Runbooks: repair and daily operations &middot; generated from <code>RUNBOOK-1-check-reconcile-repair.md + RUNBOOK-2-daily-operations.md</code> by <code>scripts/build_docs_html.py</code>. Edit the Markdown file and rebuild. Contains internal procedures: keep on approved internal storage.</footer>
 </main>
 </div>
 <script>

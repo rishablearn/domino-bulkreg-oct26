@@ -1,10 +1,10 @@
 # RUNBOOK 1: Check, reconcile and repair (in sequence)
 
-Applies to BulkReg **4.6.0** (+ the 4.6.1 DRAFT changes in `BulkRegAgents` / `BulkRegRecover`). Environment: one mail cluster of 4 RHEL servers (DC1, DC2 = home servers; DR1, DR2 = replicas), agents run from the Windows Domino Administrator client.
+Applies to BulkReg **4.7.0**. Environment: one mail cluster of 4 RHEL servers (DC1, DC2 = home servers; DR1, DR2 = replicas), agents run from the Windows Domino Administrator client.
 
 Use this runbook when something is wrong or unknown: after a failed or stopped run, after a merge of machines, before an audit, or when the weekly check (Runbook 2, W1) shows gaps. For normal daily registration use **`RUNBOOK-2-daily-operations.md`**.
 
-> **Not yet run against production.** Agents 12, 13, 14 and the 4.6.1 DRAFT changes have not been compiled or piloted. The report script was tested on synthetic data only. Pilot every live step on 2–3 test users first.
+> **Not yet run against production.** Agents 12, 13, 14 and the 4.7.0 changes to 08/13 have not been compiled or piloted. The report script was tested on synthetic data only. Pilot every live step on 2–3 test users first.
 
 **Golden rules**
 

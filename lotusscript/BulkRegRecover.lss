@@ -1,5 +1,5 @@
 '=====================================================================
-' Script Library : BulkRegRecover           Version 4.6.0 + 4.6.1 DRAFT changes (F1: BRR_Classify, BRR_CreateOne - not compiled, not run against Domino)
+' Script Library : BulkRegRecover           Version 4.7.0  (F1: BRR_Classify, BRR_CreateOne; not compiled, not run against Domino)
 ' Purpose        : Agent  BulkReg\13 - Recover Users  ->  BR_RunRecover
 '                  ONE agent that checks every user against the Domino Directory (single source of truth) and the
 '                  mail servers, and repairs what is wrong, in this order:
@@ -28,8 +28,8 @@
 '   MAIL_MISSING -> CREATE_MAIL      EMPTY_SHELL -> REPLACE_SHELL (RepairRemoveEmptyShells=1, BulkReg mail folder only)
 '   DUPLICATE -> REMOVE_DUPLICATE    BLOCKED_STALE_BATCH -> CLOSE_BATCH
 '   READY_FOR_02 -> REGISTER (02 + 03)   ACL_TITLE_OFF -> FIX_ACL_TITLE   REPLICAS_MISSING -> REQUEST_REPLICAS
-'   HOME_MISSING_COPY_ELSEWHERE -> MANUAL (4.6.1: home copy gone, a replica survives on another cluster member: never created)
-'   MEMBER_UNREACHABLE -> MANUAL (4.6.1: home copy gone and a cluster member does not answer: never created)
+'   HOME_MISSING_COPY_ELSEWHERE -> MANUAL (4.7.0: home copy gone, a replica survives on another cluster member: never created)
+'   MEMBER_UNREACHABLE -> MANUAL (4.7.0: home copy gone and a cluster member does not answer: never created)
 '   everything else -> MANUAL with the reason in Detail
 ' Several machines: PartitionCount / PartitionIndex (4.5.0) + a guard in the central log database (RecoverGuard=1).
 ' Idempotent: the plan is rebuilt from the directory each run; after a stop, hang or crash simply run it again.
@@ -510,7 +510,7 @@ Function BRR_Classify(doc As NotesDocument, act As String, detail As String, kee
 		present = BR_MailFileExists(srv, mf)
 	End If
 	If Not present Then
-		' 4.6.1: the home copy is gone - is there a replica on another cluster member (DC2/DR1/DR2)? Creating a new file
+		' 4.7.0: the home copy is gone - is there a replica on another cluster member (DC2/DR1/DR2)? Creating a new file
 		' here would give it a NEW replica ID at the same path: AdminP replica requests then fail and the mail is split.
 		' Never create in that case; a person restores the home copy from the surviving replica (runbook F1).
 		u.HomeServer = srv: u.MailFile = mf
@@ -767,7 +767,7 @@ Function BRR_CreateOne(doc As NotesDocument, nid As String) As String
 	End If
 	cr = BR_ReplicaServers(srv, "")
 	u.ClusterReplicas = cr
-	' 4.6.1: missing at home - confirmed again on the other cluster members right before the create (the plan may be old)
+	' 4.7.0: missing at home - confirmed again on the other cluster members right before the create (the plan may be old)
 	via = BR_MailFileExistsAny(u)
 	gRecSecExists = BR_Elapsed(t1)
 	If via <> "" Then

@@ -1,6 +1,6 @@
 # RUNBOOK 2: Daily operations
 
-Applies to BulkReg **4.6.0**. Environment: one mail cluster of 4 RHEL servers (DC1, DC2 = home servers; DR1, DR2 = replicas), agents run from bulkreg.nsf > **Actions > BulkReg** in the Windows Domino Administrator client.
+Applies to BulkReg **4.7.0**. Environment: one mail cluster of 4 RHEL servers (DC1, DC2 = home servers; DR1, DR2 = replicas), agents run from bulkreg.nsf > **Actions > BulkReg** in the Windows Domino Administrator client.
 
 Use this runbook every working day to register new DirSync users and keep the system healthy. If a check below fails, or users are missing, duplicated or half-registered, switch to **`RUNBOOK-1-check-reconcile-repair.md`**.
 

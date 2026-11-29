@@ -1,5 +1,5 @@
 '=====================================================================
-' Script Library : BulkRegDelete           Version 4.7.0 (DRAFT - not compiled, not run against Domino)
+' Script Library : BulkRegDelete           Version 4.7.0  (not compiled, not run against Domino)
 ' Purpose        : Agent  BulkReg\14 - Delete Users  ->  BR_RunDeleteUsers
 '                  Wipes FAILED (unregistered) Person documents that YOU list in a CSV, through AdminP DeleteUser,
 '                  including their mail file (all replicas) when it is safe to do so. Registered users are NEVER deleted.
@@ -108,7 +108,15 @@ Sub BRD_Main()
 	pauseSec = basePause
 	pauseMs = CfgL("PauseMs", 500)
 	maxConsec = CfgL("MaxConsecutiveErrors", 5)
-	mailTxt = Choose(mailAct + 1, "mail file KEPT", "mail file DELETED on the home server", "mail file DELETED on the home server and ALL replicas")
+	' LotusScript has no Choose() (VBA only: "Variable not declared: CHOOSE"), so pick the text with Select Case
+	Select Case mailAct
+	Case 0
+		mailTxt = "mail file KEPT"
+	Case 1
+		mailTxt = "mail file DELETED on the home server"
+	Case Else
+		mailTxt = "mail file DELETED on the home server and ALL replicas"
+	End Select
 	If Dir$(BR_StopFile()) <> "" Then
 		BR_Close "STOP.txt present"
 		BR_Msg "STOP.txt exists in " & BR_BatchDir() & ". Delete it to run again.", 48

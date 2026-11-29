@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>BulkReg Deployment steps 4.6.0 4.6.0</title>
+<title>BulkReg Deployment steps 4.6.0 4.7.0</title>
 <style>
 :root{
   --bg:#F7F7FC; --surface:#FFFFFF; --fg:#14142B; --muted:#5B6275; --line:#DCE6F0;
@@ -93,14 +93,14 @@ footer{color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);padd
 </head>
 <body>
 <header class="band"><div class="in">
-  <div class="eyebrow">HCL Software &middot; BulkReg 4.6.0</div>
+  <div class="eyebrow">HCL Software &middot; BulkReg 4.7.0</div>
   <h1>BulkReg 4.6.0 - upgrade from 4.5.0 (or older)</h1>
   <p>4.6.0 adds agent <strong>12 - Remove Duplicates</strong>, agent <strong>13 - Recover Users</strong> (new library <code>BulkRegRecover</code>) and helper scripts. Agents 00-11 behave as before. Do this on <strong>every machine that runs BulkReg</strong>, so all machines report the same version.</p>
-  <div class="meta"><span>Version 4.6.0</span><span>October 2026</span><span>Internal &ndash; confidential</span><span>Not yet tested against Domino</span></div>
+  <div class="meta"><span>Version 4.7.0</span><span>October 2026</span><span>Internal &ndash; confidential</span><span>Not yet tested against Domino</span></div>
   <div class="tools"><button type="button" class="menu">Contents</button><button type="button" id="print">Print / save as PDF</button></div>
 </div></header>
 <div class="wrap">
-<nav class="toc" aria-label="Contents"><input type="search" placeholder="Filter contents" aria-label="Filter contents"><ul></ul><div class="other">Also: <a href="BulkReg_PostDeploy_Playbook_4.5.0.html">Post-deploy playbook</a> &middot; <a href="BulkReg_Deploy_4.5.0.html">Deployment steps</a> &middot; <a href="BulkReg_Guide_Merge_To_Single_Machine.html">Guide: merge to one machine</a> &middot; <a href="BulkReg_Guide_Reconcile_Duplicates.html">Guide: reconcile and duplicates</a> &middot; <a href="BulkReg_SOP_Recover_Failed_Users.html">SOP: recover failed users</a> &middot; <a href="BulkReg_Runbook_Cluster_Reconciliation.html">Runbook: cluster reconciliation</a> &middot; <a href="BulkReg_Runbook_1_Check_Reconcile_Repair.html">Runbook 1: check, reconcile, repair</a> &middot; <a href="BulkReg_Runbook_2_Daily_Operations.html">Runbook 2: daily operations</a></div></nav>
+<nav class="toc" aria-label="Contents"><input type="search" placeholder="Filter contents" aria-label="Filter contents"><ul></ul><div class="other">Also: <a href="BulkReg_PostDeploy_Playbook_4.5.0.html">Post-deploy playbook</a> &middot; <a href="BulkReg_Deploy_4.5.0.html">Deployment steps</a> &middot; <a href="BulkReg_Guide_Merge_To_Single_Machine.html">Guide: merge to one machine</a> &middot; <a href="BulkReg_Guide_Reconcile_Duplicates.html">Guide: reconcile and duplicates</a> &middot; <a href="BulkReg_SOP_Recover_Failed_Users.html">SOP: recover failed users</a> &middot; <a href="BulkReg_Runbook_Cluster_Reconciliation.html">Runbook: cluster reconciliation</a> &middot; <a href="BulkReg_Runbooks.html">Runbooks: repair and daily operations</a></div></nav>
 <main>
 
 <div class="call"><b class="l">Note</b><div>
@@ -158,7 +158,7 @@ footer{color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);padd
 </tbody>
 </table></div>
 <p>Roll back: delete agents 12/13 and the library <code>BulkRegRecover</code>, paste the 4.5.0 versions of the two libraries.</p>
-<footer>BulkReg 4.6.0 &middot; Deployment steps 4.6.0 &middot; generated from <code>DEPLOY-4.6.0.md</code> by <code>scripts/build_docs_html.py</code>. Edit the Markdown file and rebuild. Contains internal procedures: keep on approved internal storage.</footer>
+<footer>BulkReg 4.7.0 &middot; Deployment steps 4.6.0 &middot; generated from <code>DEPLOY-4.6.0.md</code> by <code>scripts/build_docs_html.py</code>. Edit the Markdown file and rebuild. Contains internal procedures: keep on approved internal storage.</footer>
 </main>
 </div>
 <script>

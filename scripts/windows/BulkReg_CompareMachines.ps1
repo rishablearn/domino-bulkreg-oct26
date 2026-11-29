@@ -1,6 +1,6 @@
 <#
 =====================================================================
- BulkReg_CompareMachines.ps1 - BulkReg 4.5.0 - compare the evidence packs of two machines (READ-ONLY)
+ BulkReg_CompareMachines.ps1 - BulkReg 4.7.0 - compare the evidence packs of two machines (READ-ONLY)
 
  Input : the two pack folders written by BulkReg_CollectEvidence.ps1 (unzip them first). Only the REDACTED files
          (redacted\batch_rows.csv, redacted\results_rows.csv), config\bulkreg.ini and inventory\kit_hashes.csv are read:

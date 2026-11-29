@@ -7,6 +7,9 @@ Builds the self-contained HTML versions of the 4.5.0 playbook, deployment steps 
 Source of truth stays the .md files; edit those and run this again.
   PLAYBOOK-post-deploy-4.5.0.md -> docs/BulkReg_PostDeploy_Playbook_4.5.0.html
   DEPLOY-4.5.0.md               -> docs/BulkReg_Deploy_4.5.0.html
+Several sources in one entry (a tuple of .md files) become ONE page: each file is a part (its H1 becomes an H2
+with the id given in COMBINED_IDS, its other headings move one level down).
+  RUNBOOK-1-check-reconcile-repair.md + RUNBOOK-2-daily-operations.md -> docs/BulkReg_Runbooks.html
 A line  <!--include:scripts/windows/X.ps1-->  in a .md file becomes a collapsible, copyable listing of that file.
 Needs: python3 with the 'markdown' package (pip install markdown). Output has no external requests.
 """
@@ -28,8 +31,7 @@ DOCS = [
     ("DEPLOY-4.6.0.md", "docs/BulkReg_Deploy_4.6.0.html", "Deployment steps 4.6.0"),
     ("SOP-recover-failed-users.md", "docs/BulkReg_SOP_Recover_Failed_Users.html", "SOP: recover failed users"),
     ("RUNBOOK-cluster-reconciliation.md", "docs/BulkReg_Runbook_Cluster_Reconciliation.html", "Runbook: cluster reconciliation"),
-    ("RUNBOOK-1-check-reconcile-repair.md", "docs/BulkReg_Runbook_1_Check_Reconcile_Repair.html", "Runbook 1: check, reconcile, repair"),
-    ("RUNBOOK-2-daily-operations.md", "docs/BulkReg_Runbook_2_Daily_Operations.html", "Runbook 2: daily operations"),
+    (("RUNBOOK-1-check-reconcile-repair.md", "RUNBOOK-2-daily-operations.md"), "docs/BulkReg_Runbooks.html", "Runbooks: repair and daily operations"),
 ]
 LINKS = {  # file names mentioned in the text -> the HTML version next to it
     "PLAYBOOK-post-deploy-4.5.0.md": "BulkReg_PostDeploy_Playbook_4.5.0.html",
@@ -39,8 +41,23 @@ LINKS = {  # file names mentioned in the text -> the HTML version next to it
     "DEPLOY-4.6.0.md": "BulkReg_Deploy_4.6.0.html",
     "SOP-recover-failed-users.md": "BulkReg_SOP_Recover_Failed_Users.html",
     "RUNBOOK-cluster-reconciliation.md": "BulkReg_Runbook_Cluster_Reconciliation.html",
-    "RUNBOOK-1-check-reconcile-repair.md": "BulkReg_Runbook_1_Check_Reconcile_Repair.html",
-    "RUNBOOK-2-daily-operations.md": "BulkReg_Runbook_2_Daily_Operations.html",
+    "RUNBOOK-1-check-reconcile-repair.md": "BulkReg_Runbooks.html#runbook-1",
+    "RUNBOOK-2-daily-operations.md": "BulkReg_Runbooks.html#runbook-2",
+}
+COMBINED_IDS = {  # part ids on the combined page (links inside that page jump to them)
+    "RUNBOOK-1-check-reconcile-repair.md": "runbook-1",
+    "RUNBOOK-2-daily-operations.md": "runbook-2",
+}
+COMBINED_INTRO = {
+    "docs/BulkReg_Runbooks.html": (
+        "# BulkReg runbooks\n\n"
+        "Both runbooks on one page. **Runbook 2** is the routine for every working day. **Runbook 1** is the fixed "
+        "sequence when something is wrong or unknown: check, reconcile, repair, verify.\n\n"
+        "| Situation | Use |\n|---|---|\n"
+        "| Normal working day: register new users, start/end-of-day checks | [Runbook 2: daily operations](#runbook-2) |\n"
+        "| Weekly health check | [Runbook 2, W1](#runbook-2) (runs Runbook 1, phase B) |\n"
+        "| A check fails; users missing, duplicated or half-registered; after a stopped run, a merge or before an audit | [Runbook 1: check, reconcile, repair](#runbook-1) |\n\n"
+    ),
 }
 
 CSS = """
@@ -225,10 +242,33 @@ def flatten_h1(tokens):
     return res
 
 
-def build(src_name: str, out_name: str, title_kind: str, other):
-    src = ROOT / src_name
-    text = expand_includes(src.read_text(encoding="utf-8"))
-    md = markdown.Markdown(extensions=["tables", "fenced_code", "toc", "sane_lists"], extension_configs={"toc": {"toc_depth": "2-3"}})
+def combine_part(src_name: str) -> str:
+    # one .md file as a part of a combined page: H1 -> H2 with a fixed id, every other heading one level down
+    out, fence = [], False
+    for line in (ROOT / src_name).read_text(encoding="utf-8").splitlines():
+        if line.lstrip().startswith("```"):
+            fence = not fence
+        elif not fence and line.startswith("# "):
+            line = "## " + line[2:].strip() + " {#" + COMBINED_IDS[src_name] + "}"
+        elif not fence and re.match(r"#{2,5} ", line):
+            line = "#" + line
+        out.append(line)
+    return "\n".join(out) + "\n\n"
+
+
+def build(src_name, out_name: str, title_kind: str, other):
+    combined = isinstance(src_name, tuple)
+    if combined:
+        text = COMBINED_INTRO[out_name] + "".join(combine_part(n) for n in src_name)
+        src_label = " + ".join(src_name)
+        links = {fn: "#" + COMBINED_IDS[fn] if fn in src_name else t for fn, t in LINKS.items()}
+    else:
+        text = (ROOT / src_name).read_text(encoding="utf-8")
+        src_label = src_name
+        links = LINKS
+    text = expand_includes(text)
+    exts = ["tables", "fenced_code", "attr_list", "toc", "sane_lists"]
+    md = markdown.Markdown(extensions=exts, extension_configs={"toc": {"toc_depth": "2-3"}})
     body = md.convert(text)
     tokens = flatten_h1(md.toc_tokens)
 
@@ -241,7 +281,7 @@ def build(src_name: str, out_name: str, title_kind: str, other):
     body = wrap_code_blocks(body)
     body = blockquotes_to_callouts(body)
     body = body.replace("<table>", '<div class="tw"><table>').replace("</table>", "</table></div>")
-    for fn, target in LINKS.items():
+    for fn, target in links.items():
         body = body.replace(f"<code>{fn}</code>", f'<a href="{target}"><code>{fn}</code></a>')
 
     page = f"""<!doctype html>
@@ -264,7 +304,7 @@ def build(src_name: str, out_name: str, title_kind: str, other):
 <nav class="toc" aria-label="Contents"><input type="search" placeholder="Filter contents" aria-label="Filter contents">{toc_html(tokens, other)}</nav>
 <main>
 {body}
-<footer>BulkReg {VERSION} &middot; {html.escape(title_kind)} &middot; generated from <code>{src_name}</code> by <code>scripts/build_docs_html.py</code>. Edit the Markdown file and rebuild. Contains internal procedures: keep on approved internal storage.</footer>
+<footer>BulkReg {VERSION} &middot; {html.escape(title_kind)} &middot; generated from <code>{html.escape(src_label)}</code> by <code>scripts/build_docs_html.py</code>. Edit the Markdown file and rebuild. Contains internal procedures: keep on approved internal storage.</footer>
 </main>
 </div>
 <script>{JS}</script>

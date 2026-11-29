@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>BulkReg SOP: recover failed users 4.6.0</title>
+<title>BulkReg SOP: recover failed users 4.7.0</title>
 <style>
 :root{
   --bg:#F7F7FC; --surface:#FFFFFF; --fg:#14142B; --muted:#5B6275; --line:#DCE6F0;
@@ -93,14 +93,14 @@ footer{color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);padd
 </head>
 <body>
 <header class="band"><div class="in">
-  <div class="eyebrow">HCL Software &middot; BulkReg 4.6.0</div>
+  <div class="eyebrow">HCL Software &middot; BulkReg 4.7.0</div>
   <h1>SOP: Recover failed and missing users</h1>
   <p>Applies to BulkReg <strong>4.6.0</strong> (upgrade steps: <code>DEPLOY-4.6.0.md</code>).</p>
-  <div class="meta"><span>Version 4.6.0</span><span>October 2026</span><span>Internal &ndash; confidential</span><span>Not yet tested against Domino</span></div>
+  <div class="meta"><span>Version 4.7.0</span><span>October 2026</span><span>Internal &ndash; confidential</span><span>Not yet tested against Domino</span></div>
   <div class="tools"><button type="button" class="menu">Contents</button><button type="button" id="print">Print / save as PDF</button></div>
 </div></header>
 <div class="wrap">
-<nav class="toc" aria-label="Contents"><input type="search" placeholder="Filter contents" aria-label="Filter contents"><ul><li><a href="#the-five-steps">The five steps</a></li><li><a href="#what-13-does-with-each-user">What 13 does with each user</a></li><li><a href="#two-machines">Two machines</a></li><li><a href="#if-it-is-slow-or-notes-hangs-after-hours-too-many-handles-in-nsd">If it is slow, or Notes hangs after hours (&quot;too many handles&quot; in NSD)</a></li><li><a href="#stop-and-escalate">Stop and escalate</a></li><li><a href="#install-and-roll-back">Install and roll back</a></li><li><a href="#git">Git</a></li><li><a href="#appendix-all-scripts-and-code-click-to-expand-copy">Appendix: all scripts and code (click to expand, copy)</a><ul><li><a href="#listing-script-linux-mail-server">Listing script, Linux mail server</a></li><li><a href="#listing-script-windows-mail-server">Listing script, Windows mail server</a></li><li><a href="#agent-13-paste-into-the-agent-bulkreg13-recover-users">Agent 13 (paste into the agent BulkReg\13 - Recover Users)</a></li><li><a href="#library-bulkregrecover-paste-into-a-new-script-library">Library BulkRegRecover (paste into a new script library)</a></li><li><a href="#handle-watcher-windows">Handle watcher (Windows)</a></li><li><a href="#git-mac-push">Git: Mac push</a></li><li><a href="#git-windows-pull">Git: Windows pull</a></li></ul></li></ul><div class="other">Also: <a href="BulkReg_PostDeploy_Playbook_4.5.0.html">Post-deploy playbook</a> &middot; <a href="BulkReg_Deploy_4.5.0.html">Deployment steps</a> &middot; <a href="BulkReg_Guide_Merge_To_Single_Machine.html">Guide: merge to one machine</a> &middot; <a href="BulkReg_Guide_Reconcile_Duplicates.html">Guide: reconcile and duplicates</a> &middot; <a href="BulkReg_Deploy_4.6.0.html">Deployment steps 4.6.0</a> &middot; <a href="BulkReg_Runbook_Cluster_Reconciliation.html">Runbook: cluster reconciliation</a> &middot; <a href="BulkReg_Runbook_1_Check_Reconcile_Repair.html">Runbook 1: check, reconcile, repair</a> &middot; <a href="BulkReg_Runbook_2_Daily_Operations.html">Runbook 2: daily operations</a></div></nav>
+<nav class="toc" aria-label="Contents"><input type="search" placeholder="Filter contents" aria-label="Filter contents"><ul><li><a href="#the-five-steps">The five steps</a></li><li><a href="#what-13-does-with-each-user">What 13 does with each user</a></li><li><a href="#two-machines">Two machines</a></li><li><a href="#if-it-is-slow-or-notes-hangs-after-hours-too-many-handles-in-nsd">If it is slow, or Notes hangs after hours (&quot;too many handles&quot; in NSD)</a></li><li><a href="#stop-and-escalate">Stop and escalate</a></li><li><a href="#install-and-roll-back">Install and roll back</a></li><li><a href="#git">Git</a></li><li><a href="#appendix-all-scripts-and-code-click-to-expand-copy">Appendix: all scripts and code (click to expand, copy)</a><ul><li><a href="#listing-script-linux-mail-server">Listing script, Linux mail server</a></li><li><a href="#listing-script-windows-mail-server">Listing script, Windows mail server</a></li><li><a href="#agent-13-paste-into-the-agent-bulkreg13-recover-users">Agent 13 (paste into the agent BulkReg\13 - Recover Users)</a></li><li><a href="#library-bulkregrecover-paste-into-a-new-script-library">Library BulkRegRecover (paste into a new script library)</a></li><li><a href="#handle-watcher-windows">Handle watcher (Windows)</a></li><li><a href="#git-mac-push">Git: Mac push</a></li><li><a href="#git-windows-pull">Git: Windows pull</a></li></ul></li></ul><div class="other">Also: <a href="BulkReg_PostDeploy_Playbook_4.5.0.html">Post-deploy playbook</a> &middot; <a href="BulkReg_Deploy_4.5.0.html">Deployment steps</a> &middot; <a href="BulkReg_Guide_Merge_To_Single_Machine.html">Guide: merge to one machine</a> &middot; <a href="BulkReg_Guide_Reconcile_Duplicates.html">Guide: reconcile and duplicates</a> &middot; <a href="BulkReg_Deploy_4.6.0.html">Deployment steps 4.6.0</a> &middot; <a href="BulkReg_Runbook_Cluster_Reconciliation.html">Runbook: cluster reconciliation</a> &middot; <a href="BulkReg_Runbooks.html">Runbooks: repair and daily operations</a></div></nav>
 <main>
 
 <p><strong>One rule:</strong> the Domino Directory is the truth. Agent <strong>13 - Recover Users</strong> compares it with the mail servers and fixes what is wrong in one run: it <strong>removes duplicates, creates missing mail files, replaces cut-off ones, and frees the users that <code>02 - Build Batch</code> was silently skipping</strong>. It does not matter which machine or which release (4.5 or older) registered a user. Run it again as often as you like: it only does what is still missing and never overwrites a mail file.</p>
@@ -327,7 +327,7 @@ Write-Host &quot;Wrote $Out ($(@($rows).Count) mail files)&quot;
 <h3 id="agent-13-paste-into-the-agent-bulkreg13-recover-users">Agent 13 (paste into the agent <code>BulkReg\13 - Recover Users</code>)</h3>
 <details class="script"><summary>lotusscript/Agent13_Recover.lss<span>33 lines - click to open, then Copy</span></summary><div class="cb"><pre><code class="language-powershell">&#x27;=====================================================================
 &#x27; Agent name : BulkReg\13 - Recover Users
-&#x27; Version    : 4.6.0  (BulkReg release; libraries BulkRegCommon + BulkRegAgents + BulkRegRecover 4.6.0)
+&#x27; Version    : 4.7.0  (BulkReg release; libraries BulkRegCommon + BulkRegAgents + BulkRegRecover 4.7.0)
 &#x27; Code       : ALL logic is in the script library BulkRegRecover (BR_RunRecover).
 &#x27;              This agent only calls it, so it never changes between releases.
 &#x27;
@@ -361,7 +361,7 @@ End Sub
 
 <h3 id="library-bulkregrecover-paste-into-a-new-script-library">Library BulkRegRecover (paste into a new script library)</h3>
 <details class="script"><summary>lotusscript/BulkRegRecover.lss<span>1041 lines - click to open, then Copy</span></summary><div class="cb"><pre><code class="language-powershell">&#x27;=====================================================================
-&#x27; Script Library : BulkRegRecover           Version 4.6.0 + 4.6.1 DRAFT changes (F1: BRR_Classify, BRR_CreateOne - not compiled, not run against Domino)
+&#x27; Script Library : BulkRegRecover           Version 4.7.0  (F1: BRR_Classify, BRR_CreateOne; not compiled, not run against Domino)
 &#x27; Purpose        : Agent  BulkReg\13 - Recover Users  -&gt;  BR_RunRecover
 &#x27;                  ONE agent that checks every user against the Domino Directory (single source of truth) and the
 &#x27;                  mail servers, and repairs what is wrong, in this order:
@@ -390,8 +390,8 @@ End Sub
 &#x27;   MAIL_MISSING -&gt; CREATE_MAIL      EMPTY_SHELL -&gt; REPLACE_SHELL (RepairRemoveEmptyShells=1, BulkReg mail folder only)
 &#x27;   DUPLICATE -&gt; REMOVE_DUPLICATE    BLOCKED_STALE_BATCH -&gt; CLOSE_BATCH
 &#x27;   READY_FOR_02 -&gt; REGISTER (02 + 03)   ACL_TITLE_OFF -&gt; FIX_ACL_TITLE   REPLICAS_MISSING -&gt; REQUEST_REPLICAS
-&#x27;   HOME_MISSING_COPY_ELSEWHERE -&gt; MANUAL (4.6.1: home copy gone, a replica survives on another cluster member: never created)
-&#x27;   MEMBER_UNREACHABLE -&gt; MANUAL (4.6.1: home copy gone and a cluster member does not answer: never created)
+&#x27;   HOME_MISSING_COPY_ELSEWHERE -&gt; MANUAL (4.7.0: home copy gone, a replica survives on another cluster member: never created)
+&#x27;   MEMBER_UNREACHABLE -&gt; MANUAL (4.7.0: home copy gone and a cluster member does not answer: never created)
 &#x27;   everything else -&gt; MANUAL with the reason in Detail
 &#x27; Several machines: PartitionCount / PartitionIndex (4.5.0) + a guard in the central log database (RecoverGuard=1).
 &#x27; Idempotent: the plan is rebuilt from the directory each run; after a stop, hang or crash simply run it again.
@@ -872,7 +872,7 @@ Function BRR_Classify(doc As NotesDocument, act As String, detail As String, kee
         present = BR_MailFileExists(srv, mf)
     End If
     If Not present Then
-        &#x27; 4.6.1: the home copy is gone - is there a replica on another cluster member (DC2/DR1/DR2)? Creating a new file
+        &#x27; 4.7.0: the home copy is gone - is there a replica on another cluster member (DC2/DR1/DR2)? Creating a new file
         &#x27; here would give it a NEW replica ID at the same path: AdminP replica requests then fail and the mail is split.
         &#x27; Never create in that case; a person restores the home copy from the surviving replica (runbook F1).
         u.HomeServer = srv: u.MailFile = mf
@@ -1129,7 +1129,7 @@ Function BRR_CreateOne(doc As NotesDocument, nid As String) As String
     End If
     cr = BR_ReplicaServers(srv, &quot;&quot;)
     u.ClusterReplicas = cr
-    &#x27; 4.6.1: missing at home - confirmed again on the other cluster members right before the create (the plan may be old)
+    &#x27; 4.7.0: missing at home - confirmed again on the other cluster members right before the create (the plan may be old)
     via = BR_MailFileExistsAny(u)
     gRecSecExists = BR_Elapsed(t1)
     If via &lt;&gt; &quot;&quot; Then
@@ -1665,7 +1665,7 @@ if ($libs.Count -gt 0) {
 }
 if ($names -contains &#x27;config/bulkreg.ini&#x27;) { Write-Host &#x27;config\bulkreg.ini (the template) changed: run  scripts\windows\bulkreg.cmd IniCompare  then  IniUpgrade -Yes  for your own bulkreg.ini.&#x27; -ForegroundColor Yellow }
 </code></pre></div></details>
-<footer>BulkReg 4.6.0 &middot; SOP: recover failed users &middot; generated from <code>SOP-recover-failed-users.md</code> by <code>scripts/build_docs_html.py</code>. Edit the Markdown file and rebuild. Contains internal procedures: keep on approved internal storage.</footer>
+<footer>BulkReg 4.7.0 &middot; SOP: recover failed users &middot; generated from <code>SOP-recover-failed-users.md</code> by <code>scripts/build_docs_html.py</code>. Edit the Markdown file and rebuild. Contains internal procedures: keep on approved internal storage.</footer>
 </main>
 </div>
 <script>
