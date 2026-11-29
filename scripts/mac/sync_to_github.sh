@@ -52,11 +52,11 @@ fi
 say "Repo   : $ROOT"
 say "Remote : $REMOTE -> $(git remote get-url "$REMOTE")   Branch: $BRANCH"
 
-# 2. optional: rebuild the HTML docs from the Markdown sources
-if [ -f scripts/build_docs_html.py ] && command -v python3 >/dev/null && python3 -c 'import markdown' 2>/dev/null; then
-  if [ "$DRY" -eq 0 ]; then say "Rebuilding HTML docs"; python3 scripts/build_docs_html.py | tail -3; else say "(dry run) would rebuild HTML docs"; fi
+# 2. optional: rebuild RUNBOOKS.html from scripts/docs/*.md
+if [ -f scripts/docs/build_runbooks.py ] && command -v python3 >/dev/null && python3 -c 'import markdown' 2>/dev/null; then
+  if [ "$DRY" -eq 0 ]; then say "Rebuilding RUNBOOKS.html"; python3 scripts/docs/build_runbooks.py | tail -3; else say "(dry run) would rebuild RUNBOOKS.html"; fi
 else
-  say "HTML docs not rebuilt (python3 with 'markdown' not found: pip3 install markdown)"
+  say "RUNBOOKS.html not rebuilt (python3 with 'markdown' not found: pip3 install markdown)"
 fi
 
 # 3. secret guard: look at everything that would be added (new, changed, deleted)

@@ -1,18 +1,17 @@
 #!/usr/bin/env python3
 """
-Builds the self-contained HTML versions of the 4.5.0 playbook, deployment steps and the two short guides from their Markdown sources.
+Builds RUNBOOKS.html (kit root): both runbooks on one self-contained page.
 
-    python3 scripts/build_docs_html.py
+    python3 scripts/docs/build_runbooks.py
 
-Source of truth stays the .md files; edit those and run this again.
-  PLAYBOOK-post-deploy-4.5.0.md -> docs/BulkReg_PostDeploy_Playbook_4.5.0.html
-  DEPLOY-4.5.0.md               -> docs/BulkReg_Deploy_4.5.0.html
-Several sources in one entry (a tuple of .md files) become ONE page: each file is a part (its H1 becomes an H2
-with the id given in COMBINED_IDS, its other headings move one level down).
-  RUNBOOK-1-check-reconcile-repair.md + RUNBOOK-2-daily-operations.md -> docs/BulkReg_Runbooks.html
-A line  <!--include:scripts/windows/X.ps1-->  in a .md file becomes a collapsible, copyable listing of that file.
+The source of truth is the two Markdown files next to this script; edit them and run this again:
+  scripts/docs/RUNBOOK-1-check-reconcile-repair.md   -> part "runbook-1"
+  scripts/docs/RUNBOOK-2-daily-operations.md         -> part "runbook-2"
+Each file becomes a part of the page (its H1 becomes an H2 with a fixed id, its other headings move one level
+down). A mention of the other runbook's file name becomes a link to that part.
 Needs: python3 with the 'markdown' package (pip install markdown). Output has no external requests.
 """
+import datetime
 import html
 import pathlib
 import re
@@ -20,38 +19,24 @@ import sys
 
 import markdown
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent
+HERE = pathlib.Path(__file__).resolve().parent      # scripts/docs
+ROOT = HERE.parent.parent                            # kit root
 VERSION = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
 
 DOCS = [
-    ("PLAYBOOK-post-deploy-4.5.0.md", "docs/BulkReg_PostDeploy_Playbook_4.5.0.html", "Post-deploy playbook"),
-    ("DEPLOY-4.5.0.md", "docs/BulkReg_Deploy_4.5.0.html", "Deployment steps"),
-    ("GUIDE-merge-to-single-machine.md", "docs/BulkReg_Guide_Merge_To_Single_Machine.html", "Guide: merge to one machine"),
-    ("GUIDE-reconcile-duplicates.md", "docs/BulkReg_Guide_Reconcile_Duplicates.html", "Guide: reconcile and duplicates"),
-    ("DEPLOY-4.6.0.md", "docs/BulkReg_Deploy_4.6.0.html", "Deployment steps 4.6.0"),
-    ("SOP-recover-failed-users.md", "docs/BulkReg_SOP_Recover_Failed_Users.html", "SOP: recover failed users"),
-    ("RUNBOOK-cluster-reconciliation.md", "docs/BulkReg_Runbook_Cluster_Reconciliation.html", "Runbook: cluster reconciliation"),
-    (("RUNBOOK-1-check-reconcile-repair.md", "RUNBOOK-2-daily-operations.md"), "docs/BulkReg_Runbooks.html", "Runbooks: repair and daily operations"),
+    (("RUNBOOK-1-check-reconcile-repair.md", "RUNBOOK-2-daily-operations.md"), "RUNBOOKS.html", "Runbooks"),
 ]
-LINKS = {  # file names mentioned in the text -> the HTML version next to it
-    "PLAYBOOK-post-deploy-4.5.0.md": "BulkReg_PostDeploy_Playbook_4.5.0.html",
-    "DEPLOY-4.5.0.md": "BulkReg_Deploy_4.5.0.html",
-    "GUIDE-merge-to-single-machine.md": "BulkReg_Guide_Merge_To_Single_Machine.html",
-    "GUIDE-reconcile-duplicates.md": "BulkReg_Guide_Reconcile_Duplicates.html",
-    "DEPLOY-4.6.0.md": "BulkReg_Deploy_4.6.0.html",
-    "SOP-recover-failed-users.md": "BulkReg_SOP_Recover_Failed_Users.html",
-    "RUNBOOK-cluster-reconciliation.md": "BulkReg_Runbook_Cluster_Reconciliation.html",
-    "RUNBOOK-1-check-reconcile-repair.md": "BulkReg_Runbooks.html#runbook-1",
-    "RUNBOOK-2-daily-operations.md": "BulkReg_Runbooks.html#runbook-2",
+LINKS = {  # file names mentioned in the text -> link target
+    "README.md": "README.md",
 }
 COMBINED_IDS = {  # part ids on the combined page (links inside that page jump to them)
     "RUNBOOK-1-check-reconcile-repair.md": "runbook-1",
     "RUNBOOK-2-daily-operations.md": "runbook-2",
 }
 COMBINED_INTRO = {
-    "docs/BulkReg_Runbooks.html": (
+    "RUNBOOKS.html": (
         "# BulkReg runbooks\n\n"
-        "Both runbooks on one page. **Runbook 2** is the routine for every working day. **Runbook 1** is the fixed "
+        "Both runbooks on one page. Setup, upgrade and reference: `README.md`. **Runbook 2** is the routine for every working day. **Runbook 1** is the fixed "
         "sequence when something is wrong or unknown: check, reconcile, repair, verify.\n\n"
         "| Situation | Use |\n|---|---|\n"
         "| Normal working day: register new users, start/end-of-day checks | [Runbook 2: daily operations](#runbook-2) |\n"
@@ -245,7 +230,7 @@ def flatten_h1(tokens):
 def combine_part(src_name: str) -> str:
     # one .md file as a part of a combined page: H1 -> H2 with a fixed id, every other heading one level down
     out, fence = [], False
-    for line in (ROOT / src_name).read_text(encoding="utf-8").splitlines():
+    for line in (HERE / src_name).read_text(encoding="utf-8").splitlines():
         if line.lstrip().startswith("```"):
             fence = not fence
         elif not fence and line.startswith("# "):
@@ -260,7 +245,7 @@ def build(src_name, out_name: str, title_kind: str, other):
     combined = isinstance(src_name, tuple)
     if combined:
         text = COMBINED_INTRO[out_name] + "".join(combine_part(n) for n in src_name)
-        src_label = " + ".join(src_name)
+        src_label = " + ".join("scripts/docs/" + n for n in src_name)
         links = {fn: "#" + COMBINED_IDS[fn] if fn in src_name else t for fn, t in LINKS.items()}
     else:
         text = (ROOT / src_name).read_text(encoding="utf-8")
@@ -297,14 +282,14 @@ def build(src_name, out_name: str, title_kind: str, other):
   <div class="eyebrow">HCL Software &middot; BulkReg {VERSION}</div>
   <h1>{h1}</h1>
   {lead}
-  <div class="meta"><span>Version {VERSION}</span><span>October 2026</span><span>Internal &ndash; confidential</span><span>Not yet tested against Domino</span></div>
+  <div class="meta"><span>Version {VERSION}</span><span>{datetime.date.today():%B %Y}</span><span>Internal &ndash; confidential</span><span>Not yet tested against Domino</span></div>
   <div class="tools"><button type="button" class="menu">Contents</button><button type="button" id="print">Print / save as PDF</button></div>
 </div></header>
 <div class="wrap">
 <nav class="toc" aria-label="Contents"><input type="search" placeholder="Filter contents" aria-label="Filter contents">{toc_html(tokens, other)}</nav>
 <main>
 {body}
-<footer>BulkReg {VERSION} &middot; {html.escape(title_kind)} &middot; generated from <code>{html.escape(src_label)}</code> by <code>scripts/build_docs_html.py</code>. Edit the Markdown file and rebuild. Contains internal procedures: keep on approved internal storage.</footer>
+<footer>BulkReg {VERSION} &middot; {html.escape(title_kind)} &middot; generated from <code>{html.escape(src_label)}</code> by <code>scripts/docs/build_runbooks.py</code>. Edit the Markdown files and rebuild. Contains internal procedures: keep on approved internal storage.</footer>
 </main>
 </div>
 <script>{JS}</script>
@@ -317,9 +302,8 @@ def build(src_name, out_name: str, title_kind: str, other):
 
 
 def main():
-    for i, (src, out, kind) in enumerate(DOCS):
-        others = [(pathlib.Path(o_out).name, o_kind) for j, (_, o_out, o_kind) in enumerate(DOCS) if j != i]
-        build(src, out, kind, others)
+    for src, out, kind in DOCS:
+        build(src, out, kind, [("README.md", "README.md: setup, upgrade, reference")])
 
 
 if __name__ == "__main__":

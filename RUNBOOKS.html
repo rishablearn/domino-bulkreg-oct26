@@ -1,0 +1,1163 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BulkReg Runbooks 4.7.0</title>
+<style>
+:root{
+  --bg:#F7F7FC; --surface:#FFFFFF; --fg:#14142B; --muted:#5B6275; --line:#DCE6F0;
+  --teal:#17707F; --teal2:#2EC0CB; --blue:#0F5FDC; --thead:#17707F; --thead-fg:#FFFFFF; --alt:#F4F7FA;
+  --code-bg:#ECF3F8; --code-fg:#0B3D7A; --note-bg:#E8F6F7; --warn-bg:#FFF4E0; --warn:#9A5B00;
+  --band:linear-gradient(135deg,#0B1D3A 0%,#17707F 55%,#2EC0CB 100%);
+  --font:Arial,"Helvetica Neue",Helvetica,sans-serif; --mono:ui-monospace,Consolas,"SFMono-Regular",Menlo,monospace;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#0F141C; --surface:#161D27; --fg:#E7ECF3; --muted:#9AA6B8; --line:#2A3544;
+  --teal:#4FC3CF; --teal2:#36D6D9; --blue:#7FB0FF; --alt:#1A222E;
+  --code-bg:#1C2633; --code-fg:#9CC8FF; --note-bg:#132B30; --warn-bg:#2E2412; --warn:#F0B04A; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0F141C; --surface:#161D27; --fg:#E7ECF3; --muted:#9AA6B8; --line:#2A3544;
+  --teal:#4FC3CF; --teal2:#36D6D9; --blue:#7FB0FF; --alt:#1A222E;
+  --code-bg:#1C2633; --code-fg:#9CC8FF; --note-bg:#132B30; --warn-bg:#2E2412; --warn:#F0B04A; color-scheme:dark}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+body{background:var(--bg);color:var(--fg);font:15px/1.6 var(--font);margin:0}
+.band{background:var(--band);color:#fff;padding:28px 16px 26px}
+.band .in{max-width:1180px;margin:0 auto}
+.eyebrow{font-size:12px;letter-spacing:.12em;text-transform:uppercase;opacity:.85;font-weight:700}
+.band h1{font-size:clamp(26px,4vw,38px);line-height:1.15;margin:8px 0 8px;text-wrap:balance}
+.band p{margin:0;max-width:76ch;opacity:.94}
+.band a{color:#fff}
+.meta{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+.meta span{font-size:12.5px;border:1px solid rgba(255,255,255,.45);border-radius:20px;padding:3px 10px}
+.wrap{max-width:1180px;margin:0 auto;padding-inline:16px;display:grid;grid-template-columns:270px minmax(0,1fr);gap:40px}
+nav.toc{position:sticky;top:0;align-self:start;max-height:100vh;overflow:auto;padding-block:24px}
+.toc input{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:var(--fg);font:inherit;font-size:14px;margin-bottom:12px}
+.toc ul{list-style:none;margin:0;padding:0}
+.toc>ul>li{margin:2px 0}
+.toc a{display:block;color:var(--fg);text-decoration:none;font-size:13.5px;padding:4px 8px;border-radius:5px;border-left:3px solid transparent}
+.toc a:hover,.toc a:focus-visible{background:var(--alt);outline:none}
+.toc a.on{border-left-color:var(--teal2);color:var(--teal);font-weight:700}
+.toc li ul a{font-size:12.5px;color:var(--muted);padding-left:20px}
+.toc .other{margin-top:14px;font-size:13px}
+.toc .other a{display:inline;padding:0;border:0;color:var(--blue)}
+main{min-width:0;padding-block:24px 64px;max-width:900px}
+h2{font-size:24px;color:var(--teal);margin:34px 0 14px;padding-bottom:8px;border-bottom:2px solid var(--teal2);text-wrap:balance;scroll-margin-top:12px}
+h3{font-size:18px;color:var(--teal);margin:26px 0 8px;scroll-margin-top:12px}
+h4{font-size:15px;color:var(--blue);margin:20px 0 6px}
+p,li{max-width:80ch}
+ul,ol{padding-left:22px}
+li{margin:4px 0}
+a{color:var(--blue)}
+code{font-family:var(--mono);font-size:.88em;background:var(--code-bg);color:var(--code-fg);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+.cb{margin:12px 0}
+pre{background:var(--code-bg);border:1px solid var(--line);border-radius:6px;padding:14px 16px;overflow-x:auto;font-size:12.5px;line-height:1.45;margin:0}
+pre code{background:none;padding:0;color:var(--fg);overflow-wrap:normal;white-space:pre}
+.cp{display:block;margin:0 0 4px auto;font:600 12px var(--font);background:var(--surface);color:var(--teal);border:1px solid var(--line);border-radius:5px;padding:3px 9px;cursor:pointer}
+.cp:hover,.cp:focus-visible{border-color:var(--teal2);outline:none}
+.cp.ok{color:#1A7F37;border-color:#1A7F37}
+details.script{border:1px solid var(--line);border-radius:6px;background:var(--surface);margin:12px 0}
+details.script>summary{cursor:pointer;padding:10px 14px;font-weight:700;color:var(--teal);list-style-position:inside}
+details.script>summary span{font-weight:400;color:var(--muted);font-size:12.5px;margin-left:8px}
+details.script .cb{margin:0;padding:0 10px 10px}
+.tw{overflow-x:auto;margin:10px 0 18px;border:1px solid var(--line);border-radius:6px}
+table{border-collapse:collapse;width:100%;font-size:13.5px;background:var(--surface)}
+th{background:var(--thead);color:var(--thead-fg);text-align:left;padding:8px 10px;font-weight:700}
+td{padding:7px 10px;border-top:1px solid var(--line);vertical-align:top}
+tbody tr:nth-child(even) td{background:var(--alt)}
+.call{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;padding:12px 14px;border-radius:6px;margin:14px 0;border-left:4px solid var(--teal2);background:var(--note-bg)}
+.call b.l{color:var(--teal);font-size:12px;text-transform:uppercase;letter-spacing:.08em;padding-top:2px}
+.call.warn{border-left-color:var(--warn);background:var(--warn-bg)}
+.call.warn b.l{color:var(--warn)}
+.call p{margin:0 0 6px}
+.call p:last-child{margin:0}
+.tools{display:flex;gap:8px;margin-top:16px}
+.tools button,.menu{font:inherit;font-size:13px;color:#fff;background:transparent;border:1px solid rgba(255,255,255,.6);border-radius:6px;padding:5px 12px;cursor:pointer}
+.menu{display:none}
+footer{color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);padding-top:14px;margin-top:30px;max-width:900px}
+@media (max-width:860px){
+  .wrap{grid-template-columns:minmax(0,1fr);gap:0}
+  nav.toc{position:static;max-height:none;padding-block:12px 0}
+  .menu{display:inline-block}
+  nav.toc.closed ul,nav.toc.closed input{display:none}
+}
+@media print{
+  .band{background:#fff;color:#000;padding:0 0 10px}.band *{color:#000!important;border-color:#999!important}
+  nav.toc,.tools,.cp,.menu{display:none!important}.wrap{display:block}
+  details.script{display:block}details.script>*{display:block}
+  pre{white-space:pre-wrap}h2{break-after:avoid}.tw,pre,.call{break-inside:avoid}
+}
+</style>
+</head>
+<body>
+<header class="band"><div class="in">
+  <div class="eyebrow">HCL Software &middot; BulkReg 4.7.0</div>
+  <h1>BulkReg runbooks</h1>
+  <p>Both runbooks on one page. Setup, upgrade and reference: <code>README.md</code>. <strong>Runbook 2</strong> is the routine for every working day. <strong>Runbook 1</strong> is the fixed sequence when something is wrong or unknown: check, reconcile, repair, verify.</p>
+  <div class="meta"><span>Version 4.7.0</span><span>November 2026</span><span>Internal &ndash; confidential</span><span>Not yet tested against Domino</span></div>
+  <div class="tools"><button type="button" class="menu">Contents</button><button type="button" id="print">Print / save as PDF</button></div>
+</div></header>
+<div class="wrap">
+<nav class="toc" aria-label="Contents"><input type="search" placeholder="Filter contents" aria-label="Filter contents"><ul><li><a href="#runbook-1">RUNBOOK 1: Check, reconcile and repair (in sequence)</a><ul><li><a href="#overview">Overview</a></li><li><a href="#a-prepare-read-only">A. Prepare (read-only)</a></li><li><a href="#b-check-read-only">B. Check (read-only)</a></li><li><a href="#c-decide-read-only">C. Decide (read-only)</a></li><li><a href="#d-repair-change-window-most-severe-first">D. Repair (change window, most severe first)</a></li><li><a href="#e-verify-and-close-read-only">E. Verify and close (read-only)</a></li><li><a href="#f-appendix-reference">F. Appendix: reference</a></li></ul></li><li><a href="#runbook-2">RUNBOOK 2: Daily operations</a><ul><li><a href="#day-at-a-glance">Day at a glance</a></li><li><a href="#s-start-of-day-read-only-10-min">S. Start of day (read-only, 10 min)</a></li><li><a href="#r-register-new-users-one-batch">R. Register new users (one batch)</a></li><li><a href="#n-end-of-day-10-min">N. End of day (10 min)</a></li><li><a href="#w-weekly-read-only-health-check">W. Weekly (read-only health check)</a></li><li><a href="#m-monthly">M. Monthly</a></li><li><a href="#quick-fixes">Quick fixes</a></li></ul></li></ul><div class="other">Also: <a href="README.md">README.md: setup, upgrade, reference</a></div></nav>
+<main>
+
+<div class="tw"><table>
+<thead>
+<tr>
+<th>Situation</th>
+<th>Use</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Normal working day: register new users, start/end-of-day checks</td>
+<td><a href="#runbook-2">Runbook 2: daily operations</a></td>
+</tr>
+<tr>
+<td>Weekly health check</td>
+<td><a href="#runbook-2">Runbook 2, W1</a> (runs Runbook 1, phase B)</td>
+</tr>
+<tr>
+<td>A check fails; users missing, duplicated or half-registered; after a stopped run, a merge or before an audit</td>
+<td><a href="#runbook-1">Runbook 1: check, reconcile, repair</a></td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="runbook-1">RUNBOOK 1: Check, reconcile and repair (in sequence)</h2>
+<p>Applies to BulkReg <strong>4.7.0</strong>. Environment: one mail cluster of 4 RHEL servers (DC1, DC2 = home servers; DR1, DR2 = replicas), agents run from the Windows Domino Administrator client.</p>
+<p>Use this runbook when something is wrong or unknown: after a failed or stopped run, after a merge of machines, before an audit, or when the weekly check (Runbook 2, W1) shows gaps. For normal daily registration use <strong><code>RUNBOOK-2-daily-operations.md</code></strong>.</p>
+<div class="call"><b class="l">Note</b><div>
+<p><strong>Not yet run against production.</strong> Agents 12, 13, 14 and the 4.7.0 changes to 08/13 have not been compiled or piloted. The report script was tested on synthetic data only. Pilot every live step on 2–3 test users first.</p>
+</div></div>
+<p><strong>Golden rules</strong></p>
+<ol>
+<li><strong>Always in this order:</strong> Prepare → Check (read-only) → Decide → Repair (most severe first) → Verify. Do not skip ahead.</li>
+<li><strong><code>DryRun=1</code> all the time.</strong> Switch to <code>DryRun=0</code> only for one live step, then straight back to <code>1</code>.</li>
+<li><strong>Dry run first, read the plan, then live.</strong> Every live agent asks you to type a word (<code>REMOVE</code>, <code>RECOVER</code>, <code>REPAIR</code>, the batch ID, <code>DELETEUSERS</code>). If the plan surprises you, stop.</li>
+<li><strong>Never create a mail file while any cluster member is down.</strong> Never delete a file that holds data without written sign-off.</li>
+<li><strong>Stop cleanly:</strong> <code>scripts\windows\bulkreg.cmd Stop</code> (creates <code>STOP.txt</code>). Suspected security incident: create <code>STOP.txt</code> and call the Domino / security owner. Do not fix it yourself.</li>
+</ol>
+<p><strong>Every status, skip reason and setting used below is explained in the appendix (F) at the end of this runbook.</strong></p>
+<hr />
+<h3 id="overview">Overview</h3>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>Phase</th>
+<th>Steps</th>
+<th>Changes anything?</th>
+<th>Time (rough)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>A. Prepare</strong></td>
+<td>A1–A6</td>
+<td>No</td>
+<td>30 min</td>
+</tr>
+<tr>
+<td><strong>B. Check</strong></td>
+<td>B1–B7</td>
+<td>No</td>
+<td>1–2 h</td>
+</tr>
+<tr>
+<td><strong>C. Decide</strong></td>
+<td>C1–C3</td>
+<td>No</td>
+<td>30 min + approvals</td>
+</tr>
+<tr>
+<td><strong>D. Repair</strong></td>
+<td>D1–D9</td>
+<td><strong>Yes</strong>, in a change window</td>
+<td>depends on counts</td>
+</tr>
+<tr>
+<td><strong>E. Verify and close</strong></td>
+<td>E1–E5</td>
+<td>No</td>
+<td>1–2 h</td>
+</tr>
+</tbody>
+</table></div>
+<p>Record every count in the change ticket as you go (table in E4).</p>
+<hr />
+<h3 id="a-prepare-read-only">A. Prepare (read-only)</h3>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>#</th>
+<th>Do</th>
+<th>Done when</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A1</td>
+<td>Confirm <strong>no BulkReg agent is running</strong> on any machine (check the log database view <em>Runs by date</em>).</td>
+<td>No run in state RUNNING</td>
+</tr>
+<tr>
+<td>A2</td>
+<td>On the workstation: <code>scripts\windows\bulkreg.cmd Check</code> and <code>scripts\windows\bulkreg.cmd Unstop</code> (only if a <code>STOP.txt</code> from an earlier stop is no longer needed).</td>
+<td>Check passes, no <code>STOP.txt</code></td>
+</tr>
+<tr>
+<td>A3</td>
+<td>Open the <strong>live</strong> <code>C:\BulkReg\config\bulkreg.ini</code> and confirm: <code>DryRun=1</code>; <code>MailClusterServers</code> = all <strong>4</strong> members (exact Domino names); <code>HomeServers</code> = the 2 DC servers only; <code>ServerOS=LINUX</code>; <code>ServerDataDir=/local/notesdata</code>; <code>MailTemplate</code> set; no <code>&lt;PLACEHOLDER&gt;</code>.</td>
+<td>All confirmed</td>
+</tr>
+<tr>
+<td>A4</td>
+<td>On a DC server console: <code>show cluster</code>.</td>
+<td>All 4 members listed and reachable</td>
+</tr>
+<tr>
+<td>A5</td>
+<td><strong>Backups:</strong> <code>names.nsf</code> (fresh) and the folder <code>C:\BulkReg\</code>.</td>
+<td>Backup IDs in the ticket</td>
+</tr>
+<tr>
+<td>A6</td>
+<td>Copy <code>scripts/linux/bulkreg_list_mailfiles.sh</code> to each of the 4 RHEL servers, <code>chmod 755</code>.</td>
+<td>Script on all 4</td>
+</tr>
+</tbody>
+</table></div>
+<hr />
+<h3 id="b-check-read-only">B. Check (read-only)</h3>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>#</th>
+<th>Do</th>
+<th>Output</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>B1</td>
+<td>Run <strong>01 - Preflight Check</strong>.</td>
+<td>0 environment errors. Fix any error before going on.</td>
+</tr>
+<tr>
+<td>B2</td>
+<td>Run <strong>11 - Batch Manager</strong>, leave the action empty. For every batch that is <strong>not</strong> <code>DONE_COMPLETE</code>, run 11 again with <code>RECOVER &lt;batch id&gt;</code>.</td>
+<td><code>BATCH-…</code> report + <code>RECOVER_&lt;id&gt;_&lt;run&gt;.csv</code> per open/stopped batch</td>
+</tr>
+<tr>
+<td>B3</td>
+<td><strong>On each RHEL server</strong>, as the Domino OS user, all four within one hour:<br><code>sudo -u notes ./bulkreg_list_mailfiles.sh /local/notesdata "&lt;server name as in MailClusterServers&gt;"</code><br>Copy the 4 CSV files to <code>C:\BulkReg\maillists\</code>.</td>
+<td>4 × <code>maillist_&lt;server&gt;_&lt;time&gt;.csv</code>, ~5,000 files each</td>
+</tr>
+<tr>
+<td>B4</td>
+<td>Run <strong>09 - Reconcile</strong> (expected-users prompt empty, or your master list).</td>
+<td><code>RECON_&lt;run&gt;_summary.txt</code>, <code>_all</code>, <code>_gaps</code>, <code>_duplicates</code>, <code>_duplicate_ids</code>, <code>_missing_mail</code>, <code>_orphan_mail</code></td>
+</tr>
+<tr>
+<td>B5</td>
+<td>Run the <strong>cluster report</strong> on the workstation (one line):<br><code>powershell -ExecutionPolicy Bypass -File C:\BulkReg\kit\scripts\windows\BulkReg_ClusterReconcile.ps1 -ReconAll C:\BulkReg\reconcile\RECON_&lt;run&gt;_all.csv -MailListDir C:\BulkReg\maillists -DCServers "&lt;DC1&gt;,&lt;DC2&gt;" -DRServers "&lt;DR1&gt;,&lt;DR2&gt;"</code></td>
+<td><code>CLUSTER_&lt;time&gt;\report.html</code>, <code>2_exceptions.csv</code>, <code>3_orphans.csv</code>, <code>4_server_summary.csv</code></td>
+</tr>
+<tr>
+<td>B6</td>
+<td>In <code>bulkreg.ini</code> set <code>RecoverCheckReplicas=1</code> (keep <code>DryRun=1</code>). Run <strong>13 - Recover Users</strong>.</td>
+<td><code>RECOVER_&lt;run&gt;_plan.csv</code> (replica-ID proof)</td>
+</tr>
+<tr>
+<td>B7</td>
+<td>Read the <strong>WARNINGS</strong> in <code>report.html</code>. Old or missing list, or a whole server showing everything missing → fix the list (B3) and repeat B5.</td>
+<td>Report trusted</td>
+</tr>
+</tbody>
+</table></div>
+<hr />
+<h3 id="c-decide-read-only">C. Decide (read-only)</h3>
+<p><strong>C1. Sort every problem into one repair step.</strong> Use this table; work top to bottom.</p>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>Where you see it</th>
+<th>Value</th>
+<th>Goes to</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>11 <code>RECOVER</code></td>
+<td><code>NOT_REGISTERED</code>, batch <code>OPEN</code> / <code>STOPPED</code> / <code>DONE_INCOMPLETE</code></td>
+<td><strong>D1</strong></td>
+</tr>
+<tr>
+<td>Cluster report / 13 plan</td>
+<td><code>MEMBER_UNREACHABLE</code>, <code>SERVER_UNREACHABLE</code></td>
+<td><strong>D2</strong> (fix first, then re-run B)</td>
+</tr>
+<tr>
+<td>Cluster report</td>
+<td><code>NO_MAIL_ITEM</code></td>
+<td><strong>D3</strong></td>
+</tr>
+<tr>
+<td>Cluster report / 13 plan</td>
+<td><code>HOME_MISSING_COPY_ELSEWHERE</code></td>
+<td><strong>D3</strong></td>
+</tr>
+<tr>
+<td>09 <code>_duplicates.csv</code></td>
+<td><code>DO_NOT_REGISTER</code></td>
+<td><strong>D4</strong></td>
+</tr>
+<tr>
+<td>09 <code>_duplicates.csv</code> / <code>_duplicate_ids.csv</code></td>
+<td><code>REVIEW</code>, <code>IDFILE_*</code>, <code>VAULT_UNREGISTERED</code></td>
+<td><strong>D4</strong> (manual, Domino owner)</td>
+</tr>
+<tr>
+<td>Cluster report</td>
+<td><code>HOME_SHELL</code></td>
+<td><strong>D5</strong></td>
+</tr>
+<tr>
+<td>Cluster report / 13 plan</td>
+<td><code>MISSING_EVERYWHERE</code>, <code>CREATE_MAIL</code></td>
+<td><strong>D6</strong></td>
+</tr>
+<tr>
+<td>Cluster report / 13 plan</td>
+<td><code>NO_DR_COPY</code>, <code>REPLICA_MISSING</code>, <code>REQUEST_REPLICAS</code></td>
+<td><strong>D7</strong></td>
+</tr>
+<tr>
+<td>Cluster report</td>
+<td><code>REPLICA_SIZE_DRIFT</code></td>
+<td><strong>D7</strong> (wait one replication cycle first)</td>
+</tr>
+<tr>
+<td>09 <code>_gaps.csv</code> / 13 plan</td>
+<td>not registered, ready for 02</td>
+<td><strong>D8</strong></td>
+</tr>
+<tr>
+<td>You decide the user must go</td>
+<td>failed, unwanted, unregistered</td>
+<td><strong>D9</strong> (optional)</td>
+</tr>
+<tr>
+<td><code>3_orphans.csv</code></td>
+<td>file nobody owns</td>
+<td><strong>D9</strong> (optional)</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>C2. Stop and escalate</strong> if any of these is true:
+- Agent 13's plan and the cluster report disagree for the same user.
+- More than a handful of users are <code>HOME_MISSING_COPY_ELSEWHERE</code> or <code>MISSING_EVERYWHERE</code> with previous mail (data loss: raise a <strong>restore from backup</strong> ticket before creating empty files).
+- Vault inconsistencies across many users, unexpected IDs or certificates.</p>
+<p><strong>C3. Get approvals</strong> in the ticket: change window for D; business owner sign-off for D4 (removals) and D9 (deletions), with name and date.</p>
+<hr />
+<h3 id="d-repair-change-window-most-severe-first">D. Repair (change window, most severe first)</h3>
+<p>Before each live step: <code>DryRun=0</code>. After it: <code>DryRun=1</code> (<code>bulkreg.cmd DryRun Off</code> / <code>DryRun On</code>). If Notes slows down or hangs, close it completely, reopen, and run the same agent again: every agent resumes.</p>
+<h4 id="d1-close-or-resume-stuck-batches-agent-11">D1. Close or resume stuck batches (agent 11)</h4>
+<p>Open or stopped batches block 02, 12 and 14 for their users.
+1. For each batch from B2, choose one action in <strong>11 - Batch Manager</strong>:
+   - <code>RESUME &lt;id&gt;</code> → then run <strong>03 - Register Batch</strong> on that batch (registered users are skipped), <strong>or</strong>
+   - <code>REMAINDER &lt;id&gt;</code> → writes a new batch with only the unregistered rows; review it and register it in D8, <strong>or</strong>
+   - <code>CLOSE &lt;id&gt;</code> → marks it done without registering the rest (users become free for 02).
+2. Type <code>YES</code> when asked.
+3. Check: 11 (empty action) shows no <code>OPEN</code> or <code>STOPPED</code> batch you did not intend.</p>
+<h4 id="d2-bring-every-cluster-member-back">D2. Bring every cluster member back</h4>
+<ol>
+<li><code>show cluster</code> on a DC console. Restart or fix any member that does not answer.</li>
+<li><strong>Do not run 08 or 13 live until all four answer.</strong> Then repeat B3–B6 so the plan reflects the healthy cluster.</li>
+</ol>
+<h4 id="d3-manual-fixes-one-user-at-a-time-domino-administrator">D3. Manual fixes (one user at a time, Domino Administrator)</h4>
+<p><strong><code>NO_MAIL_ITEM</code>:</strong>
+1. Decide the correct home server and path (<code>mail&lt;N&gt;/&lt;shortname&gt;.nsf</code>).
+2. Set <code>MailServer</code> and <code>MailFile</code> in the Person document.
+3. The user is then handled by D6.</p>
+<p><strong><code>HOME_MISSING_COPY_ELSEWHERE</code></strong> (home copy gone, another member still has it, see <code>CopyFoundOn</code>). Do this <strong>before</strong> D6, so 08/13 never create an empty file over a lost one:
+1. Open the surviving copy; confirm it is the user's (title, ACL, recent mail).
+2. On the home server, Files tab: confirm the path is really empty.
+3. Files tab on the surviving server → select the database → <strong>Database &gt; Create Replica(s)</strong> → home server, <strong>same path</strong>, copy ACL. (Or point <code>MailServer</code> at the surviving member if it should become home.)
+4. Wait for the replica to finish; check its size.</p>
+<h4 id="d4-duplicates-agent-12">D4. Duplicates (agent 12)</h4>
+<ol>
+<li><code>bulkreg.ini</code>: <code>DuplicateDeleteMethod=ADMINP</code>, <code>DuplicateMustMatch=name,short,inet,first,last</code>, <code>DuplicateMaxDelete=25</code>.</li>
+<li><code>DryRun=1</code>, run <strong>12 - Remove Duplicates</strong>, input <code>RECON_&lt;run&gt;_duplicates.csv</code>. Read <code>DEDUP_DRYRUN_&lt;run&gt;.csv</code>.</li>
+<li>Business owner approves the <code>WOULD_REMOVE</code> rows (C3).</li>
+<li><code>DryRun=0</code>, run 12, type <code>REMOVE</code>. <code>DryRun=1</code>.</li>
+<li>Repeat 2–4 until no <code>WOULD_REMOVE</code> is left (25 per run).</li>
+<li><code>SKIP_*</code> rows and <code>REVIEW</code> / <code>IDFILE_*</code> rows: manual decision by the Domino owner (see F3).</li>
+<li>Wait for AdminP (Administration Requests database), then run <strong>09 - Reconcile</strong> again.</li>
+</ol>
+<h4 id="d5-cut-off-mail-files-home_shell">D5. Cut-off mail files (<code>HOME_SHELL</code>)</h4>
+<ol>
+<li>Make sure the file is not still being copied (size growing, AdminP request pending).</li>
+<li>If another member holds a full copy (<code>_MB</code> columns), treat it as D3 <code>HOME_MISSING_COPY_ELSEWHERE</code>. Do not replace.</li>
+<li>Otherwise set <code>RepairRemoveEmptyShells=1</code> for the D6 run (only files with no data in BulkReg mail folders are replaced). Set it back to <code>0</code> after D6.</li>
+</ol>
+<h4 id="d6-create-missing-mail-files-agent-13">D6. Create missing mail files (agent 13)</h4>
+<p>Precondition: D2 done (all 4 members up), D3 done, <code>MailTemplate</code> set.
+1. <code>DryRun=1</code>, <code>RecoverCheckReplicas=1</code>, run <strong>13 - Recover Users</strong>. Read <code>RECOVER_&lt;run&gt;_plan.csv</code>. <code>Include=Y</code> rows will be fixed; <code>MANUAL</code> rows go back to C1.
+2. <strong>Pilot:</strong> add <code>RecoverMaxCreates=10</code>, <code>DryRun=0</code>, run 13, type <code>RECOVER</code>. Open 2–3 of the new mail files (title, ACL, owner).
+3. Remove <code>RecoverMaxCreates</code>. Run 13 live again. It stops by itself after 250 files or 60 minutes: <strong>close Notes, reopen, run 13 again</strong> until it says nothing to do.
+4. <code>DryRun=1</code>.</p>
+<h4 id="d7-missing-replicas-on-dcdr-members">D7. Missing replicas on DC/DR members</h4>
+<ol>
+<li>Agent 13 in D6 already requested them (<code>RecoverCheckReplicas=1</code>). If you skipped D6: <code>DryRun=1</code> run 13 → plan shows <code>REQUEST_REPLICAS</code> → <code>DryRun=0</code>, run 13, type <code>RECOVER</code> → <code>DryRun=1</code>.</li>
+<li>On each receiving server console: <code>tell adminp process all</code>.</li>
+<li>Watch the Administration Requests database for errors (disk space, ACL).</li>
+<li><code>REPLICA_SIZE_DRIFT</code> only: wait one replication cycle; if still there, <code>replicate &lt;server&gt; &lt;path&gt;</code> from the console. Escalate after 24 h.</li>
+</ol>
+<h4 id="d8-register-users-still-not-registered">D8. Register users still not registered</h4>
+<p>Follow <strong>Runbook 2, steps R1–R11</strong> (01 → 02 → review → 03 dry → 03 live → 08 dry → 08 live → 04 → passwords) for the users 13 reported as ready for 02, and for <code>REMAINDER</code> batches from D1.</p>
+<h4 id="d9-optional-delete-failed-users-and-orphan-files">D9. Optional: delete failed users and orphan files</h4>
+<p>Only with written business-owner approval and a fresh <code>names.nsf</code> backup.
+- <strong>Failed, unregistered users:</strong> agent <strong>14 - Delete Users</strong>:
+  1. Build a CSV with columns <code>NoteID</code>, <code>Include</code>; <code>Y</code> only on the rows to delete (an edited <code>_gaps.csv</code> or plan file works).
+  2. <code>DryRun=1</code>, run 14. Read <code>DELETE_DRYRUN_&lt;run&gt;.csv</code>: <code>WOULD_DELETE</code> or <code>SKIP_*</code> (F4).
+  3. Business owner approves the <code>WOULD_DELETE</code> rows. Back up <code>names.nsf</code>.
+  4. <code>DryRun=0</code>, <code>DeleteUserMaxPerRun=5</code>, run 14, type <code>DELETEUSERS</code>. <code>DryRun=1</code>.
+  5. Check the Administration Requests database, then run 09. Repeat for the rest; set <code>DeleteUserMaxPerRun=25</code> again at the end.
+  Agent 14 never deletes registered users, ID files or vault entries. A deleted Person document can only come back from its DXL snapshot (<code>&lt;PasswordDir&gt;\DELETE_&lt;run&gt;\</code>) or the <code>names.nsf</code> backup.
+- <strong>Orphan files</strong> (<code>3_orphans.csv</code>): under 1 MB → delete through AdminP after approval. With data → find the owner first (title, ACL, last modified). An orphan listed on several members (<code>AlsoOn</code>) is one replica set: handle it once.</p>
+<hr />
+<h3 id="e-verify-and-close-read-only">E. Verify and close (read-only)</h3>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>#</th>
+<th>Do</th>
+<th>Pass when</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>E1</td>
+<td>Repeat <strong>B3, B4, B5</strong> (fresh lists on all 4 servers, 09, cluster report).</td>
+<td><code>2_exceptions.csv</code> has <strong>no Critical or High rows</strong>; coverage <strong>100 %</strong> on all 4 members (agreed exceptions excepted)</td>
+</tr>
+<tr>
+<td>E2</td>
+<td><code>DryRun=1</code>, run <strong>13 - Recover Users</strong>.</td>
+<td>"Nothing for this agent to do"</td>
+</tr>
+<tr>
+<td>E3</td>
+<td>Run <strong>04 - Verify Registration and Vault</strong> for every batch touched in D1/D8.</td>
+<td><code>REGISTERED</code>, <code>IN_VAULT</code>, <code>MAILFILE_OK</code>, <code>REPLICAS_OK</code></td>
+</tr>
+<tr>
+<td>E4</td>
+<td>Fill the ticket:</td>
+<td>see table below</td>
+</tr>
+<tr>
+<td>E5</td>
+<td>Reset <code>bulkreg.ini</code>: <code>DryRun=1</code>, <code>RecoverCheckReplicas=0</code>, <code>RepairRemoveEmptyShells=0</code>, remove <code>RecoverMaxCreates</code> if you added it, <code>DeleteUserMaxPerRun=25</code>. <code>bulkreg.cmd Unstop</code>. Delete the mail lists from the RHEL working directories.</td>
+<td>ini back to normal</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Ticket record (E4):</strong></p>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>Count</th>
+<th>Before (B)</th>
+<th>After (E)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Registered users (09)</td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td>Not registered (09 <code>_gaps</code>)</td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td>Duplicates <code>DO_NOT_REGISTER</code></td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td>Coverage DC1 / DC2 / DR1 / DR2 (%)</td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td>Critical / High exceptions</td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td>Orphans</td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td>Open or stopped batches</td>
+<td></td>
+<td></td>
+</tr>
+</tbody>
+</table></div>
+<p>Keep as evidence in <code>C:\BulkReg\reconcile\</code> (restricted): the final <code>CLUSTER_&lt;time&gt;</code> folder, the 13 plan, the 12/14 dry-run and live CSVs, the approvals. These files hold user names: do not e-mail them outside the admin team.</p>
+<hr />
+<h3 id="f-appendix-reference">F. Appendix: reference</h3>
+<h4 id="f1-cluster-report-statuses-2_exceptionscsv">F1. Cluster report statuses (<code>2_exceptions.csv</code>)</h4>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>Status</th>
+<th>Severity</th>
+<th>Meaning</th>
+<th>Repair step</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>NO_MAIL_ITEM</code></td>
+<td>Critical</td>
+<td>Registered, but the Person document has no MailServer / MailFile</td>
+<td>D3</td>
+</tr>
+<tr>
+<td><code>MISSING_EVERYWHERE</code></td>
+<td>Critical</td>
+<td>No copy on any of the 4 members. If the user had mail before, raise a restore-from-backup ticket first: a new file is empty</td>
+<td>D6</td>
+</tr>
+<tr>
+<td><code>HOME_MISSING_COPY_ELSEWHERE</code></td>
+<td>Critical</td>
+<td>Home server has no copy, another member does (<code>CopyFoundOn</code>)</td>
+<td>D3 (never D6)</td>
+</tr>
+<tr>
+<td><code>HOME_SHELL</code></td>
+<td>High</td>
+<td>Home copy is under 1 MB (cut off or empty)</td>
+<td>D5</td>
+</tr>
+<tr>
+<td><code>NO_DR_COPY</code></td>
+<td>High</td>
+<td>Home is fine, neither DR member has a copy: no mail if the DC is lost</td>
+<td>D7</td>
+</tr>
+<tr>
+<td><code>REPLICA_MISSING</code></td>
+<td>Medium</td>
+<td>Home is fine, some members have no copy</td>
+<td>D7</td>
+</tr>
+<tr>
+<td><code>REPLICA_SIZE_DRIFT</code></td>
+<td>Low</td>
+<td>A member copy is under 50 % of the home size</td>
+<td>D7 (wait one cycle)</td>
+</tr>
+<tr>
+<td><code>HOME_NOT_IN_CLUSTER</code></td>
+<td>Info</td>
+<td>Home server is not one of the 4 members</td>
+<td>Expected only for users homed elsewhere; otherwise fix <code>HomeServers</code> / mapping</td>
+</tr>
+<tr>
+<td><code>UNVERIFIED</code></td>
+<td>Info</td>
+<td>A member had no mail list</td>
+<td>Collect the list (B3), run B5 again</td>
+</tr>
+</tbody>
+</table></div>
+<p>The report proves that a <strong>path</strong> exists, not that it is a replica. Agent 13 (<code>RecoverCheckReplicas=1</code>) proves it by replica ID. Paths are compared case-insensitively; RHEL is case-sensitive, so 13 is the final word.</p>
+<p><strong>Report output</strong> (<code>C:\BulkReg\reconcile\CLUSTER_&lt;time&gt;\</code>): <code>report.html</code> (summary), <code>1_matrix.csv</code> (every user × 4 members), <code>2_exceptions.csv</code> (work list), <code>3_orphans.csv</code> (files nobody owns), <code>4_server_summary.csv</code> (coverage per member). Options: <code>-ShellMaxBytes</code> (1 MB), <code>-SizeDriftPct</code> (50), <code>-MaxListAgeHours</code> (24).</p>
+<h4 id="f2-agent-13-recover-users-plan-states">F2. Agent 13 (Recover Users) plan states</h4>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>State / action</th>
+<th>Meaning</th>
+<th>What happens</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Duplicate, <code>REMOVE</code></td>
+<td>Unregistered full duplicate of a registered user</td>
+<td>Removed after a snapshot (max <code>DuplicateMaxDelete</code> per run). Do D4 first to keep the approval step explicit</td>
+</tr>
+<tr>
+<td><code>CREATE_MAIL</code></td>
+<td>Registered, mail file missing on every member</td>
+<td>Created (D6)</td>
+</tr>
+<tr>
+<td><code>REPLACE_SHELL</code></td>
+<td>Tiny cut-off file in a BulkReg mail folder</td>
+<td>Replaced only with <code>RepairRemoveEmptyShells=1</code> (D5)</td>
+</tr>
+<tr>
+<td><code>REQUEST_REPLICAS</code></td>
+<td>Replica missing on a member</td>
+<td>AdminP Create Replica requested (D7)</td>
+</tr>
+<tr>
+<td>Stale batch, <code>CLOSE</code></td>
+<td>User held back by an open/stopped batch older than 24 h</td>
+<td>Batch closed so 02 builds the user</td>
+</tr>
+<tr>
+<td>Ready for 02</td>
+<td>Not registered, nothing holds it back</td>
+<td>Register in D8</td>
+</tr>
+<tr>
+<td><code>HOME_MISSING_COPY_ELSEWHERE</code> / <code>MANUAL</code></td>
+<td>Home copy gone, another member has it</td>
+<td>Nothing created: D3</td>
+</tr>
+<tr>
+<td><code>MEMBER_UNREACHABLE</code> / <code>MANUAL</code></td>
+<td>Home copy gone and a member does not answer</td>
+<td>Nothing created: D2, then run 13 again</td>
+</tr>
+<tr>
+<td><code>SERVER_UNREACHABLE</code> / <code>MANUAL</code></td>
+<td>Home server does not answer</td>
+<td>Fix the server, run again</td>
+</tr>
+<tr>
+<td>Other <code>MANUAL</code></td>
+<td>No mail item, file with data but no design, recent open batch, no Internet address, doubtful duplicate</td>
+<td>Reason is in the plan; a person decides</td>
+</tr>
+</tbody>
+</table></div>
+<p>Agent 13 works in short sessions: it stops after <code>RecoverMaxCreates</code> (250) files or <code>RecoverMaxMinutes</code> (60). Close Notes completely, reopen, run again: it continues where it stopped. It also stops itself when creates are slow (busy server, backup, antivirus). Timings per file: <code>RECOVER_&lt;run&gt;_timing.csv</code>.</p>
+<h4 id="f3-duplicates-09-and-agent-12">F3. Duplicates (09 and agent 12)</h4>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>File / value</th>
+<th>Meaning</th>
+<th>Action</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>_duplicates.csv</code> <code>KEEP</code></td>
+<td>The registered user with a mail file</td>
+<td>Stays</td>
+</tr>
+<tr>
+<td><code>_duplicates.csv</code> <code>DO_NOT_REGISTER</code></td>
+<td>Unregistered duplicate</td>
+<td>Agent 12 can remove it (D4)</td>
+</tr>
+<tr>
+<td><code>_duplicates.csv</code> <code>REVIEW</code></td>
+<td>Second <strong>registered</strong> identity</td>
+<td>Manual AdminP decision by the Domino owner; 12 never touches it</td>
+</tr>
+<tr>
+<td><code>_duplicate_ids.csv</code> <code>IDFILE_MULTIPLE</code></td>
+<td>Several ID files for one user</td>
+<td>Keep the one in the vault / handed out; archive the others by hand</td>
+</tr>
+<tr>
+<td><code>_duplicate_ids.csv</code> <code>IDFILE_UNREGISTERED</code>, <code>VAULT_UNREGISTERED</code></td>
+<td>ID or vault entry without a registered user</td>
+<td>Do not register again; check the log and the vault first</td>
+</tr>
+</tbody>
+</table></div>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>Agent 12 skip</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>SKIP_NOT_FULL_DUPLICATE</code></td>
+<td>A field differs from the keeper: review by hand</td>
+</tr>
+<tr>
+<td><code>SKIP_NEEDS_DIRECT</code>, <code>SKIP_AMBIGUOUS_NAME</code></td>
+<td>Flat or shared name, AdminP by name is unsafe: decide on <code>DuplicateDeleteMethod=DIRECT</code> after review</td>
+</tr>
+<tr>
+<td><code>SKIP_IN_OPEN_BATCH</code></td>
+<td>Finish or close the batch first (D1)</td>
+</tr>
+<tr>
+<td><code>SKIP_KEEPER_MAIL_MISSING</code></td>
+<td>Repair the keeper's mail file first (D6), then run 12 again</td>
+</tr>
+</tbody>
+</table></div>
+<p>Snapshots of removed documents: <code>&lt;PasswordDir&gt;\DEDUP_&lt;run&gt;\</code>. This folder can hold password hashes: keep it restricted.</p>
+<h4 id="f4-agent-14-delete-users-skip-reasons">F4. Agent 14 (Delete Users) skip reasons</h4>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>Skip</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>SKIP_REGISTERED</code></td>
+<td>Has a certificate: never deleted by 14</td>
+</tr>
+<tr>
+<td><code>SKIP_IN_OPEN_BATCH</code></td>
+<td>Finish or close the batch first (D1)</td>
+</tr>
+<tr>
+<td><code>SKIP_HAS_IDFILE</code></td>
+<td>An ID file exists: check the registration log and the vault</td>
+</tr>
+<tr>
+<td><code>SKIP_ALREADY_REQUESTED</code></td>
+<td>Already sent to AdminP (<code>DELETE_requested.txt</code>)</td>
+</tr>
+<tr>
+<td><code>SKIP_NEEDS_HIERARCHICAL_NAME</code>, <code>SKIP_AMBIGUOUS_NAME</code></td>
+<td>AdminP by name is unsafe: review by hand (duplicates of a registered user go to 12)</td>
+</tr>
+<tr>
+<td><code>SKIP_MAIL_SHARED</code></td>
+<td>Another Person document uses the same mail path</td>
+</tr>
+<tr>
+<td><code>SKIP_MAIL_HAS_DATA</code></td>
+<td>Mail file holds more than <code>DeleteUserMailMaxDocs</code> documents</td>
+</tr>
+<tr>
+<td><code>SKIP_MAIL_NOT_CHECKED</code></td>
+<td>The mail file could not be opened</td>
+</tr>
+</tbody>
+</table></div>
+<h4 id="f5-agent-11-batch-manager-states-and-actions">F5. Agent 11 (Batch Manager) states and actions</h4>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>State (<code>RECOVER &lt;id&gt;</code>)</th>
+<th>Action</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>NOT_REGISTERED</code></td>
+<td>Run 03 again (resumes), or <code>REMAINDER &lt;id&gt;</code> and register the new batch</td>
+</tr>
+<tr>
+<td><code>REGISTERED_NO_RESULT</code></td>
+<td>Password is in <code>secure\</code>; then 08 and 04 for that user</td>
+</tr>
+<tr>
+<td><code>NO_MAIL</code></td>
+<td>D6</td>
+</tr>
+<tr>
+<td><code>NOT_IN_VAULT</code></td>
+<td>Vault or policy problem: never run 03 again for this user; escalate</td>
+</tr>
+<tr>
+<td><code>DUPLICATE</code></td>
+<td>D4</td>
+</tr>
+<tr>
+<td><code>GONE</code>, <code>OK</code></td>
+<td>Nothing</td>
+</tr>
+</tbody>
+</table></div>
+<h4 id="f6-settings-used-in-this-runbook-bulkregini">F6. Settings used in this runbook (<code>bulkreg.ini</code>)</h4>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Normal</th>
+<th>During repair</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>DryRun</code></td>
+<td><code>1</code></td>
+<td><code>0</code> only for one live step</td>
+</tr>
+<tr>
+<td><code>RecoverCheckReplicas</code></td>
+<td><code>0</code></td>
+<td><code>1</code> from B6 to E2</td>
+</tr>
+<tr>
+<td><code>RecoverMaxCreates</code></td>
+<td>not set (built-in 250)</td>
+<td><code>10</code> for the D6 pilot</td>
+</tr>
+<tr>
+<td><code>RepairRemoveEmptyShells</code></td>
+<td><code>0</code></td>
+<td><code>1</code> only for D5/D6 when <code>HOME_SHELL</code> rows were checked</td>
+</tr>
+<tr>
+<td><code>DuplicateMaxDelete</code></td>
+<td><code>25</code></td>
+<td><code>25</code></td>
+</tr>
+<tr>
+<td><code>DeleteUserMaxPerRun</code></td>
+<td><code>25</code></td>
+<td><code>5</code> for the first D9 run</td>
+</tr>
+<tr>
+<td><code>MailClusterServers</code></td>
+<td>all 4 members</td>
+<td>unchanged</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="runbook-2">RUNBOOK 2: Daily operations</h2>
+<p>Applies to BulkReg <strong>4.7.0</strong>. Environment: one mail cluster of 4 RHEL servers (DC1, DC2 = home servers; DR1, DR2 = replicas), agents run from bulkreg.nsf &gt; <strong>Actions &gt; BulkReg</strong> in the Windows Domino Administrator client.</p>
+<p>Use this runbook every working day to register new DirSync users and keep the system healthy. If a check below fails, or users are missing, duplicated or half-registered, switch to <strong><code>RUNBOOK-1-check-reconcile-repair.md</code></strong>.</p>
+<div class="call"><b class="l">Note</b><div>
+<p><strong>Not yet run against production.</strong> Do the 2-user pilot (first time only, step R0) before the first real batch.</p>
+</div></div>
+<p><strong>Golden rules</strong></p>
+<ol>
+<li><code>DryRun=1</code> is the normal state. It is <code>0</code> only while one live run (03, 08 or 10) runs, then straight back to <code>1</code>. Agents 08 and 10 read <code>DryRun</code> from the ini: there is no separate dry-run question.</li>
+<li>Every live run asks you to type a word (the batch ID, <code>REPAIR</code>). Type it only after you have read the dry-run result.</li>
+<li>One batch at a time per machine. A batch is registered live only once.</li>
+<li>To stop: <code>scripts\windows\bulkreg.cmd Stop</code>. To continue later: <code>bulkreg.cmd Unstop</code>, then run the same agent again (it resumes).</li>
+<li>Passwords, ID files and batch files contain secrets or personal data. They stay in <code>C:\BulkReg\</code>; never e-mail or commit them.</li>
+</ol>
+<p>Helper commands below are run in a Command Prompt on the workstation from the kit folder: <code>scripts\windows\bulkreg.cmd &lt;command&gt;</code>.</p>
+<hr />
+<h3 id="day-at-a-glance">Day at a glance</h3>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>When</th>
+<th>Steps</th>
+<th>Time (rough)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Start of day</td>
+<td>S1–S5</td>
+<td>10 min</td>
+</tr>
+<tr>
+<td>Register new users (per batch)</td>
+<td>R1–R11</td>
+<td>1–3 h per 1,000 users</td>
+</tr>
+<tr>
+<td>End of day</td>
+<td>N1–N4</td>
+<td>10 min</td>
+</tr>
+<tr>
+<td>Weekly</td>
+<td>W1–W2</td>
+<td>1–2 h</td>
+</tr>
+<tr>
+<td>Monthly</td>
+<td>M1–M2</td>
+<td>30 min</td>
+</tr>
+</tbody>
+</table></div>
+<hr />
+<h3 id="s-start-of-day-read-only-10-min">S. Start of day (read-only, 10 min)</h3>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>#</th>
+<th>Do</th>
+<th>OK when</th>
+<th>If not</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>S1</td>
+<td><code>bulkreg.cmd Check</code></td>
+<td>No errors</td>
+<td>Fix the reported item</td>
+</tr>
+<tr>
+<td>S2</td>
+<td><code>bulkreg.cmd Batches</code></td>
+<td>No batch <code>OPEN</code> or <code>STOPPED HALF WAY</code> from an earlier day</td>
+<td>Finish it (R6 again, it resumes) or see Runbook 1, D1</td>
+</tr>
+<tr>
+<td>S3</td>
+<td>Open <code>bulkreg.ini</code>: <code>DryRun=1</code>. No <code>STOP.txt</code> left (<code>bulkreg.cmd Unstop</code> if you no longer need it).</td>
+<td>Both true</td>
+<td>Correct it</td>
+</tr>
+<tr>
+<td>S4</td>
+<td>On a DC server console: <code>show cluster</code></td>
+<td>All 4 members reachable</td>
+<td><strong>Do not register today.</strong> Fix the server, or escalate</td>
+</tr>
+<tr>
+<td>S5</td>
+<td>Log database <code>bulkreg_log.nsf</code>, view <strong>6 - Problems</strong>: entries since yesterday</td>
+<td>Nothing new and unexplained</td>
+<td>Read the entry; if users are affected use Runbook 1</td>
+</tr>
+</tbody>
+</table></div>
+<hr />
+<h3 id="r-register-new-users-one-batch">R. Register new users (one batch)</h3>
+<p><strong>R0. First time only:</strong> run R1–R11 once with a <strong>2-user pilot</strong> batch (set <code>Include=N</code> on all other rows in R3). Check both users fully before the first real batch.</p>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>#</th>
+<th>Do</th>
+<th>Check</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>R1</td>
+<td>Run <strong>01 - Preflight Check</strong>.</td>
+<td>0 errors. Create any mail folder listed in <code>C:\BulkReg\audit\BulkReg_Preflight_&lt;run&gt;_mailfolders.txt</code> on <strong>all 4</strong> servers before going on.</td>
+</tr>
+<tr>
+<td>R2</td>
+<td>Run <strong>02 - Build Batch</strong>.</td>
+<td><code>C:\BulkReg\batches\BATCH-&lt;id&gt;.csv</code> + <code>_summary.txt</code>. Nothing registered yet. Users without an Internet address are in <code>…_skipped_no_internet_address.csv</code> (picked up automatically once AD provides it).</td>
+</tr>
+<tr>
+<td>R3</td>
+<td><strong>Review</strong> <code>BATCH-&lt;id&gt;.csv</code> in Excel: names (<code>NotesName</code>, <code>FullNameAfter</code>), <code>HomeServer</code>, <code>MailFile</code>, policy. Set <code>Include=N</code> for anyone who must not be registered. Save as <strong>CSV UTF-8</strong>.</td>
+<td>You would sign this list off</td>
+</tr>
+<tr>
+<td>R4</td>
+<td><code>DryRun=1</code>. Run <strong>03 - Register Batch</strong>, choose the reviewed file.</td>
+<td><code>BATCH-&lt;id&gt;_dryrun_&lt;run&gt;.csv</code>: every <code>Include=Y</code> row is <code>WOULD_REGISTER</code></td>
+</tr>
+<tr>
+<td>R5</td>
+<td><code>bulkreg.cmd DryRun Off</code></td>
+<td><code>DryRun=0</code></td>
+</tr>
+<tr>
+<td>R6</td>
+<td>Run <strong>03 - Register Batch</strong>, same file. Type the <strong>batch ID</strong> when asked (and the certifier password if asked).</td>
+<td><code>BATCH-&lt;id&gt;_results.csv</code>, batch <code>DONE</code>. If it stops (STOP.txt, hang, time-out): close Notes, reopen, run 03 again: it resumes</td>
+</tr>
+<tr>
+<td>R7</td>
+<td><code>bulkreg.cmd DryRun On</code></td>
+<td><code>DryRun=1</code></td>
+</tr>
+<tr>
+<td>R8</td>
+<td><strong>Create the mail files</strong> (needed because <code>MailFileDeferred=1</code>). Dry run: run <strong>08 - Repair Missing Mail Files</strong>, scope = path of <code>BATCH-&lt;id&gt;.csv</code>.</td>
+<td><code>*_mailrepair_DRYRUN_&lt;run&gt;.csv</code>: one <code>WOULD_CREATE</code> per registered user of the batch</td>
+</tr>
+<tr>
+<td>R9</td>
+<td><code>bulkreg.cmd DryRun Off</code>. Run <strong>08</strong> again, same scope, type <code>REPAIR</code>. Then <code>bulkreg.cmd DryRun On</code>.</td>
+<td><code>MAIL_CREATED</code> (or <code>CREATED_PENDING</code> while AdminP works) for every user. Until this is done, mail for these users cannot be delivered. <code>DryRun=1</code> again</td>
+</tr>
+<tr>
+<td>R10</td>
+<td>Run <strong>04 - Verify Registration and Vault</strong>, choose the batch.</td>
+<td>Every user <code>REGISTERED</code>, <code>IN_VAULT</code>, <code>MAILFILE_OK</code>. <code>REPLICAS_OK</code> may take until the next AdminP cycle: run 04 again later (N1)</td>
+</tr>
+<tr>
+<td>R11</td>
+<td>Hand over the initial passwords from <code>C:\BulkReg\secure\</code> through your normal secure process, then <code>bulkreg.cmd PurgeSecrets</code>.</td>
+<td><code>secure\</code> empty for this batch</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Next batch:</strong> start again at R2 (R1 only if config or folders changed).</p>
+<p><strong>Tips for large batches:</strong> set <code>BatchSize=250</code> and <code>MailCreateMaxPerRun=250</code> in <code>bulkreg.ini</code>. Each run then ends by itself; close and reopen Notes between runs. This keeps the Notes client from running out of handles.</p>
+<hr />
+<h3 id="n-end-of-day-10-min">N. End of day (10 min)</h3>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>#</th>
+<th>Do</th>
+<th>OK when</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>N1</td>
+<td>Run <strong>04 - Verify</strong> again for today's batches.</td>
+<td><code>REPLICAS_OK</code> for every user. Still missing after 24 h → Runbook 1 (D7)</td>
+</tr>
+<tr>
+<td>N2</td>
+<td><code>bulkreg.cmd Batches</code></td>
+<td>Today's batches <code>DONE</code>; nothing <code>OPEN</code> or <code>STOPPED HALF WAY</code> overnight unless planned</td>
+</tr>
+<tr>
+<td>N3</td>
+<td><code>bulkreg.ini</code>: <code>DryRun=1</code>. <code>C:\BulkReg\secure\</code> holds no handed-over passwords.</td>
+<td>Both true</td>
+</tr>
+<tr>
+<td>N4</td>
+<td>Note in the daily log / ticket: batch IDs, users registered, errors, open items.</td>
+<td>Written</td>
+</tr>
+</tbody>
+</table></div>
+<hr />
+<h3 id="w-weekly-read-only-health-check">W. Weekly (read-only health check)</h3>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>#</th>
+<th>Do</th>
+<th>OK when</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>W1</td>
+<td>Run <strong>Runbook 1, phase B (Check)</strong>: mail lists from the 4 servers, 09 - Reconcile, cluster report.</td>
+<td><code>2_exceptions.csv</code> has no Critical or High rows; coverage 100 % on all 4 members; <code>_duplicates.csv</code> has no new <code>DO_NOT_REGISTER</code> rows</td>
+</tr>
+<tr>
+<td>W2</td>
+<td>Anything not OK in W1</td>
+<td>Plan a change window and run <strong>Runbook 1, phases C–E</strong></td>
+</tr>
+</tbody>
+</table></div>
+<hr />
+<h3 id="m-monthly">M. Monthly</h3>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>#</th>
+<th>Do</th>
+<th>OK when</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>M1</td>
+<td><strong>10 - Audit Log Maintenance</strong>: with <code>DryRun=1</code> first (reports only), then <code>DryRun=0</code>, run again, type <code>PURGE</code>, then <code>DryRun=1</code>. Retention (<code>LogEntryRetentionDays</code>, <code>LogAuditRetentionDays</code>, <code>AuditFolderRetentionDays</code>) must be agreed with audit/compliance.</td>
+<td>Old log documents exported to CSV, verified, then purged</td>
+</tr>
+<tr>
+<td>M2</td>
+<td><code>bulkreg.cmd IniCompare</code> after any kit update, and <code>bulkreg.cmd Versions</code>.</td>
+<td>No missing keys, versions match <code>VERSION</code></td>
+</tr>
+</tbody>
+</table></div>
+<hr />
+<h3 id="quick-fixes">Quick fixes</h3>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>Symptom</th>
+<th>Likely cause</th>
+<th>Fix</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>02 builds nothing</td>
+<td>Users held by an open/stopped batch, duplicates, or no Internet address</td>
+<td><code>bulkreg.cmd Batches</code>; finish or close old batches (Runbook 1, D1). Then 13 dry run shows the reason per user</td>
+</tr>
+<tr>
+<td>03 stops mid-batch</td>
+<td><code>STOP.txt</code>, Notes hang, time-out</td>
+<td><code>bulkreg.cmd Unstop</code>, close and reopen Notes, run 03 on the same file: it resumes</td>
+</tr>
+<tr>
+<td>03 stops at a wrong name</td>
+<td>Name in the batch file differs from the directory</td>
+<td>Correct or exclude the row (<code>Include=N</code>), save, dry run again</td>
+</tr>
+<tr>
+<td>04 shows <code>REPLICAS_MISSING</code> after 24 h</td>
+<td>AdminP backlog, disk or ACL on the DR server</td>
+<td><code>tell adminp process all</code> on that server; check Administration Requests; otherwise Runbook 1, D7</td>
+</tr>
+<tr>
+<td>04 shows <code>NOT_IN_VAULT</code></td>
+<td>Policy or vault problem</td>
+<td><strong>Do not run 03 again for the user.</strong> Check the policy and the vault; escalate to the Domino owner</td>
+</tr>
+<tr>
+<td>Notes very slow or hangs after hours</td>
+<td>Long single client session</td>
+<td>Close Notes completely, reopen, run again. Use smaller <code>BatchSize</code> / <code>MailCreateMaxPerRun</code></td>
+</tr>
+<tr>
+<td>Unexpected IDs, certificates, or a password/ID file outside its folder</td>
+<td>Possible security incident</td>
+<td><code>bulkreg.cmd Stop</code>, do not fix it yourself, call the Domino / security owner</td>
+</tr>
+</tbody>
+</table></div>
+<footer>BulkReg 4.7.0 &middot; Runbooks &middot; generated from <code>scripts/docs/RUNBOOK-1-check-reconcile-repair.md + scripts/docs/RUNBOOK-2-daily-operations.md</code> by <code>scripts/docs/build_runbooks.py</code>. Edit the Markdown files and rebuild. Contains internal procedures: keep on approved internal storage.</footer>
+</main>
+</div>
+<script>
+(function(){
+  // copy buttons on every code block
+  document.querySelectorAll('.cb').forEach(function(box){
+    var b=document.createElement('button'); b.type='button'; b.className='cp'; b.textContent='Copy';
+    b.addEventListener('click',function(){
+      var t=box.querySelector('code').innerText;
+      var done=function(){b.textContent='Copied'; b.classList.add('ok'); setTimeout(function(){b.textContent='Copy'; b.classList.remove('ok');},1600);};
+      if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(done,fallback);} else {fallback();}
+      function fallback(){var a=document.createElement('textarea'); a.value=t; document.body.appendChild(a); a.select(); try{document.execCommand('copy'); done();}catch(e){b.textContent='Select + Ctrl+C';} document.body.removeChild(a);}
+    });
+    box.insertBefore(b,box.firstChild);
+  });
+  // contents: filter + current section
+  var toc=document.querySelector('nav.toc'), q=toc.querySelector('input'), links=[].slice.call(toc.querySelectorAll('li a[href^="#"]'));
+  q.addEventListener('input',function(){var v=q.value.toLowerCase(); links.forEach(function(a){a.parentNode.style.display=(!v||a.textContent.toLowerCase().indexOf(v)>-1)?'':'none';});});
+  var map={}; links.forEach(function(a){map[a.getAttribute('href').slice(1)]=a;});
+  if('IntersectionObserver' in window){
+    var io=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting){links.forEach(function(a){a.classList.remove('on');}); var a=map[e.target.id]; if(a){a.classList.add('on');}}});},{rootMargin:'0px 0px -75% 0px'});
+    document.querySelectorAll('main h2[id],main h3[id]').forEach(function(h){io.observe(h);});
+  }
+  var m=document.querySelector('.menu'); if(m){m.addEventListener('click',function(){toc.classList.toggle('closed');}); if(window.innerWidth<=860){toc.classList.add('closed');}}
+  var pr=document.getElementById('print'); if(pr){pr.addEventListener('click',function(){document.querySelectorAll('details.script').forEach(function(d){d.open=true;}); window.print();});}
+})();
+</script>
+</body>
+</html>

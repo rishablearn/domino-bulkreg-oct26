@@ -2075,7 +2075,7 @@ Function BR_RepairOne(doc As NotesDocument, nid As String, kind As String, check
 		u.MailFileStatus = "HOME_MISSING_COPY_ELSEWHERE"
 		u.ReplicaStatus = "NOT_REQUESTED (copy exists on " & via & ")"
 		Call BR_Audit(u, gMode, "REPAIR_MAIL", "SKIPPED", BR_Elapsed(t0), note & "HOME_MISSING_COPY_ELSEWHERE: missing on " & srv & " but exists on " & via & _
-		" - NOT created (a new file would get a new replica ID). Create a replica from " & via & " back to " & srv & " (RUNBOOK-cluster-reconciliation F1)")
+		" - NOT created (a new file would get a new replica ID). Create a replica from " & via & " back to " & srv & " (RUNBOOKS.html, Runbook 1 step D3)")
 		BR_Log LVL_WARN, "SKIP create " & srv & "!!" & u.MailFile & " : a replica exists on " & via
 		BR_RepairOne = "SKIP:elsewhere"
 		Exit Function
@@ -3929,7 +3929,7 @@ Function BR_WelcomeRich() As String
 	h = h & BR_RtTable("33,34,33", BR_RtRow( _
 	BR_RtCard("#ECF3F8", "Settings", "#17707F", "C:\BulkReg\config\bulkreg.ini and C:\BulkReg\config\server_mapping.csv") & _
 	BR_RtCard("#ECF3F8", "Results and audit", "#17707F", "Batch files: C:\BulkReg\batches. One folder per run: C:\BulkReg\audit. Central log: bulkreg_log.nsf") & _
-	BR_RtCard("#ECF3F8", "Full guide", "#17707F", "BulkReg_Admin_Guide.html in the kit: every click, troubleshooting in chapter D.")))
+	BR_RtCard("#ECF3F8", "Full guide", "#17707F", "README.md (setup, reference) and RUNBOOKS.html (daily operations, repair) in the kit.")))
 	h = h & BR_RtP("HCL Software" & dot & "BulkReg " & BR_VERSION & dot & "Internal administration tool. Not for distribution to end users.", "8pt", "normal", "#6B7280")
 	BR_WelcomeRich = h
 End Function

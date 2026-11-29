@@ -11,7 +11,7 @@
 '              (NOT 'All selected documents' - Designer's default - or Notes asks for a selected document)
 '              (backslash in the name = Actions > BulkReg submenu; do NOT use '|')
 '
-' What it does (details: BulkRegDelete.lss header and SOP-delete-failed-users.md):
+' What it does (details: BulkRegDelete.lss header and RUNBOOKS.html, Runbook 1 D9 and F4):
 '
 ' Deletes the UNREGISTERED Person documents listed in a CSV (columns NoteID, Include=Y) through AdminP DeleteUser,
 ' including the mail file (all replicas) when it is provably the user's own and nearly empty. Registered users are never

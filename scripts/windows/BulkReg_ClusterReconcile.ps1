@@ -295,7 +295,7 @@ foreach ($g in $byStatus) { $sv = $remedy[$g.Name][0]; [void]$h.Append("<tr><td>
 foreach ($r in @($matrix | Where-Object Status -ne 'OK' | Sort-Object { @($remedy.Keys).IndexOf($_.Status) } | Select-Object -First 500)) {
     [void]$h.Append("<tr><td style=""color:$($sevColor[$r.Severity])"">$($r.Status)</td><td>$(HtmlEnc $r.FullName)</td><td>$(HtmlEnc $r.HomeServer)</td><td>$(HtmlEnc $r.MailFile)</td><td>$($r.CopiesDC)</td><td>$($r.CopiesDR)</td><td>$(HtmlEnc $r.MissingOn)</td><td>$(HtmlEnc $r.CopyFoundOn)</td></tr>")
 }
-[void]$h.Append('</table><p><i>File lists prove that a path exists, not that it is a replica. Confirm with agent 13 (DryRun=1, RecoverCheckReplicas=1) before acting. Runbook: RUNBOOK-cluster-reconciliation.md.</i></p></body></html>')
+[void]$h.Append('</table><p><i>File lists prove that a path exists, not that it is a replica. Confirm with agent 13 (DryRun=1, RecoverCheckReplicas=1) before acting. Runbook: RUNBOOKS.html, Runbook 1 (appendix F1: statuses).</i></p></body></html>')
 $h.ToString() | Set-Content -LiteralPath (Join-Path $Out 'report.html') -Encoding UTF8
 
 Write-Host $sb.ToString()

@@ -11,7 +11,7 @@
 '              (NOT 'All selected documents' - Designer's default - or Notes asks for a selected document)
 '              (backslash in the name = Actions > BulkReg submenu; do NOT use '|')
 '
-' What it does (details: BulkRegRecover.lss header and SOP-recover-failed-users.md):
+' What it does (details: BulkRegRecover.lss header and RUNBOOKS.html, Runbook 1 D6 and F2):
 '
 ' Checks every user against the Domino Directory (single source of truth) and the mail-file lists of the servers,
 ' writes RECOVER_<run>_plan.csv, and (DryRun=0, type RECOVER) in one run: removes unregistered full duplicates,

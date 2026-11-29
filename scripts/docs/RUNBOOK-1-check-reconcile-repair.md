@@ -14,7 +14,7 @@ Use this runbook when something is wrong or unknown: after a failed or stopped r
 4. **Never create a mail file while any cluster member is down.** Never delete a file that holds data without written sign-off.
 5. **Stop cleanly:** `scripts\windows\bulkreg.cmd Stop` (creates `STOP.txt`). Suspected security incident: create `STOP.txt` and call the Domino / security owner. Do not fix it yourself.
 
-**Detail for every status and tool:** `RUNBOOK-cluster-reconciliation.md` (cluster), `SOP-recover-failed-users.md` (13), `GUIDE-reconcile-duplicates.md` (12), `SOP-delete-failed-users.md` (14).
+**Every status, skip reason and setting used below is explained in the appendix (F) at the end of this runbook.**
 
 ---
 
@@ -123,7 +123,7 @@ Open or stopped batches block 02, 12 and 14 for their users.
 3. Business owner approves the `WOULD_REMOVE` rows (C3).
 4. `DryRun=0`, run 12, type `REMOVE`. `DryRun=1`.
 5. Repeat 2–4 until no `WOULD_REMOVE` is left (25 per run).
-6. `SKIP_*` rows and `REVIEW` / `IDFILE_*` rows: manual decision by the Domino owner (see `GUIDE-reconcile-duplicates.md`).
+6. `SKIP_*` rows and `REVIEW` / `IDFILE_*` rows: manual decision by the Domino owner (see F3).
 7. Wait for AdminP (Administration Requests database), then run **09 - Reconcile** again.
 
 ### D5. Cut-off mail files (`HOME_SHELL`)
@@ -149,7 +149,13 @@ Follow **Runbook 2, steps R1–R11** (01 → 02 → review → 03 dry → 03 liv
 
 ### D9. Optional: delete failed users and orphan files
 Only with written business-owner approval and a fresh `names.nsf` backup.
-- **Failed, unregistered users:** follow `SOP-delete-failed-users.md` (agent 14: CSV with `NoteID`, `Include`; dry run; `DeleteUserMaxPerRun=5`; live, type `DELETEUSERS`).
+- **Failed, unregistered users:** agent **14 - Delete Users**:
+  1. Build a CSV with columns `NoteID`, `Include`; `Y` only on the rows to delete (an edited `_gaps.csv` or plan file works).
+  2. `DryRun=1`, run 14. Read `DELETE_DRYRUN_<run>.csv`: `WOULD_DELETE` or `SKIP_*` (F4).
+  3. Business owner approves the `WOULD_DELETE` rows. Back up `names.nsf`.
+  4. `DryRun=0`, `DeleteUserMaxPerRun=5`, run 14, type `DELETEUSERS`. `DryRun=1`.
+  5. Check the Administration Requests database, then run 09. Repeat for the rest; set `DeleteUserMaxPerRun=25` again at the end.
+  Agent 14 never deletes registered users, ID files or vault entries. A deleted Person document can only come back from its DXL snapshot (`<PasswordDir>\DELETE_<run>\`) or the `names.nsf` backup.
 - **Orphan files** (`3_orphans.csv`): under 1 MB → delete through AdminP after approval. With data → find the owner first (title, ACL, last modified). An orphan listed on several members (`AlsoOn`) is one replica set: handle it once.
 
 ---
@@ -162,7 +168,7 @@ Only with written business-owner approval and a fresh `names.nsf` backup.
 | E2 | `DryRun=1`, run **13 - Recover Users**. | "Nothing for this agent to do" |
 | E3 | Run **04 - Verify Registration and Vault** for every batch touched in D1/D8. | `REGISTERED`, `IN_VAULT`, `MAILFILE_OK`, `REPLICAS_OK` |
 | E4 | Fill the ticket: | see table below |
-| E5 | Reset `bulkreg.ini`: `DryRun=1`, `RecoverCheckReplicas=0`, `RepairRemoveEmptyShells=0`, remove `RecoverMaxCreates` and `DeleteUserMaxPerRun` if you added them. `bulkreg.cmd Unstop`. Delete the mail lists from the RHEL working directories. | ini back to normal |
+| E5 | Reset `bulkreg.ini`: `DryRun=1`, `RecoverCheckReplicas=0`, `RepairRemoveEmptyShells=0`, remove `RecoverMaxCreates` if you added it, `DeleteUserMaxPerRun=25`. `bulkreg.cmd Unstop`. Delete the mail lists from the RHEL working directories. | ini back to normal |
 
 **Ticket record (E4):**
 
@@ -177,3 +183,97 @@ Only with written business-owner approval and a fresh `names.nsf` backup.
 | Open or stopped batches | | |
 
 Keep as evidence in `C:\BulkReg\reconcile\` (restricted): the final `CLUSTER_<time>` folder, the 13 plan, the 12/14 dry-run and live CSVs, the approvals. These files hold user names: do not e-mail them outside the admin team.
+
+---
+
+## F. Appendix: reference
+
+### F1. Cluster report statuses (`2_exceptions.csv`)
+
+| Status | Severity | Meaning | Repair step |
+|---|---|---|---|
+| `NO_MAIL_ITEM` | Critical | Registered, but the Person document has no MailServer / MailFile | D3 |
+| `MISSING_EVERYWHERE` | Critical | No copy on any of the 4 members. If the user had mail before, raise a restore-from-backup ticket first: a new file is empty | D6 |
+| `HOME_MISSING_COPY_ELSEWHERE` | Critical | Home server has no copy, another member does (`CopyFoundOn`) | D3 (never D6) |
+| `HOME_SHELL` | High | Home copy is under 1 MB (cut off or empty) | D5 |
+| `NO_DR_COPY` | High | Home is fine, neither DR member has a copy: no mail if the DC is lost | D7 |
+| `REPLICA_MISSING` | Medium | Home is fine, some members have no copy | D7 |
+| `REPLICA_SIZE_DRIFT` | Low | A member copy is under 50 % of the home size | D7 (wait one cycle) |
+| `HOME_NOT_IN_CLUSTER` | Info | Home server is not one of the 4 members | Expected only for users homed elsewhere; otherwise fix `HomeServers` / mapping |
+| `UNVERIFIED` | Info | A member had no mail list | Collect the list (B3), run B5 again |
+
+The report proves that a **path** exists, not that it is a replica. Agent 13 (`RecoverCheckReplicas=1`) proves it by replica ID. Paths are compared case-insensitively; RHEL is case-sensitive, so 13 is the final word.
+
+**Report output** (`C:\BulkReg\reconcile\CLUSTER_<time>\`): `report.html` (summary), `1_matrix.csv` (every user × 4 members), `2_exceptions.csv` (work list), `3_orphans.csv` (files nobody owns), `4_server_summary.csv` (coverage per member). Options: `-ShellMaxBytes` (1 MB), `-SizeDriftPct` (50), `-MaxListAgeHours` (24).
+
+### F2. Agent 13 (Recover Users) plan states
+
+| State / action | Meaning | What happens |
+|---|---|---|
+| Duplicate, `REMOVE` | Unregistered full duplicate of a registered user | Removed after a snapshot (max `DuplicateMaxDelete` per run). Do D4 first to keep the approval step explicit |
+| `CREATE_MAIL` | Registered, mail file missing on every member | Created (D6) |
+| `REPLACE_SHELL` | Tiny cut-off file in a BulkReg mail folder | Replaced only with `RepairRemoveEmptyShells=1` (D5) |
+| `REQUEST_REPLICAS` | Replica missing on a member | AdminP Create Replica requested (D7) |
+| Stale batch, `CLOSE` | User held back by an open/stopped batch older than 24 h | Batch closed so 02 builds the user |
+| Ready for 02 | Not registered, nothing holds it back | Register in D8 |
+| `HOME_MISSING_COPY_ELSEWHERE` / `MANUAL` | Home copy gone, another member has it | Nothing created: D3 |
+| `MEMBER_UNREACHABLE` / `MANUAL` | Home copy gone and a member does not answer | Nothing created: D2, then run 13 again |
+| `SERVER_UNREACHABLE` / `MANUAL` | Home server does not answer | Fix the server, run again |
+| Other `MANUAL` | No mail item, file with data but no design, recent open batch, no Internet address, doubtful duplicate | Reason is in the plan; a person decides |
+
+Agent 13 works in short sessions: it stops after `RecoverMaxCreates` (250) files or `RecoverMaxMinutes` (60). Close Notes completely, reopen, run again: it continues where it stopped. It also stops itself when creates are slow (busy server, backup, antivirus). Timings per file: `RECOVER_<run>_timing.csv`.
+
+### F3. Duplicates (09 and agent 12)
+
+| File / value | Meaning | Action |
+|---|---|---|
+| `_duplicates.csv` `KEEP` | The registered user with a mail file | Stays |
+| `_duplicates.csv` `DO_NOT_REGISTER` | Unregistered duplicate | Agent 12 can remove it (D4) |
+| `_duplicates.csv` `REVIEW` | Second **registered** identity | Manual AdminP decision by the Domino owner; 12 never touches it |
+| `_duplicate_ids.csv` `IDFILE_MULTIPLE` | Several ID files for one user | Keep the one in the vault / handed out; archive the others by hand |
+| `_duplicate_ids.csv` `IDFILE_UNREGISTERED`, `VAULT_UNREGISTERED` | ID or vault entry without a registered user | Do not register again; check the log and the vault first |
+
+| Agent 12 skip | Meaning |
+|---|---|
+| `SKIP_NOT_FULL_DUPLICATE` | A field differs from the keeper: review by hand |
+| `SKIP_NEEDS_DIRECT`, `SKIP_AMBIGUOUS_NAME` | Flat or shared name, AdminP by name is unsafe: decide on `DuplicateDeleteMethod=DIRECT` after review |
+| `SKIP_IN_OPEN_BATCH` | Finish or close the batch first (D1) |
+| `SKIP_KEEPER_MAIL_MISSING` | Repair the keeper's mail file first (D6), then run 12 again |
+
+Snapshots of removed documents: `<PasswordDir>\DEDUP_<run>\`. This folder can hold password hashes: keep it restricted.
+
+### F4. Agent 14 (Delete Users) skip reasons
+
+| Skip | Meaning |
+|---|---|
+| `SKIP_REGISTERED` | Has a certificate: never deleted by 14 |
+| `SKIP_IN_OPEN_BATCH` | Finish or close the batch first (D1) |
+| `SKIP_HAS_IDFILE` | An ID file exists: check the registration log and the vault |
+| `SKIP_ALREADY_REQUESTED` | Already sent to AdminP (`DELETE_requested.txt`) |
+| `SKIP_NEEDS_HIERARCHICAL_NAME`, `SKIP_AMBIGUOUS_NAME` | AdminP by name is unsafe: review by hand (duplicates of a registered user go to 12) |
+| `SKIP_MAIL_SHARED` | Another Person document uses the same mail path |
+| `SKIP_MAIL_HAS_DATA` | Mail file holds more than `DeleteUserMailMaxDocs` documents |
+| `SKIP_MAIL_NOT_CHECKED` | The mail file could not be opened |
+
+### F5. Agent 11 (Batch Manager) states and actions
+
+| State (`RECOVER <id>`) | Action |
+|---|---|
+| `NOT_REGISTERED` | Run 03 again (resumes), or `REMAINDER <id>` and register the new batch |
+| `REGISTERED_NO_RESULT` | Password is in `secure\`; then 08 and 04 for that user |
+| `NO_MAIL` | D6 |
+| `NOT_IN_VAULT` | Vault or policy problem: never run 03 again for this user; escalate |
+| `DUPLICATE` | D4 |
+| `GONE`, `OK` | Nothing |
+
+### F6. Settings used in this runbook (`bulkreg.ini`)
+
+| Key | Normal | During repair |
+|---|---|---|
+| `DryRun` | `1` | `0` only for one live step |
+| `RecoverCheckReplicas` | `0` | `1` from B6 to E2 |
+| `RecoverMaxCreates` | not set (built-in 250) | `10` for the D6 pilot |
+| `RepairRemoveEmptyShells` | `0` | `1` only for D5/D6 when `HOME_SHELL` rows were checked |
+| `DuplicateMaxDelete` | `25` | `25` |
+| `DeleteUserMaxPerRun` | `25` | `5` for the first D9 run |
+| `MailClusterServers` | all 4 members | unchanged |

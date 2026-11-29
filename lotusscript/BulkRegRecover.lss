@@ -519,7 +519,7 @@ Function BRR_Classify(doc As NotesDocument, act As String, detail As String, kee
 		If via <> "" Then
 			BRR_Classify = "HOME_MISSING_COPY_ELSEWHERE": act = "MANUAL"
 			detail = "Mail file " & srv & "!!" & mf & " is missing on the home server but exists on " & via & _
-			": NOT created (a new file would get a new replica ID). Create a replica from " & via & " back to " & srv & " - see RUNBOOK-cluster-reconciliation F1"
+			": NOT created (a new file would get a new replica ID). Create a replica from " & via & " back to " & srv & " - see RUNBOOKS.html, Runbook 1 step D3"
 			Exit Function
 		End If
 		' a member that does not answer may hold the only surviving replica: "missing everywhere" is not proven
@@ -774,7 +774,7 @@ Function BRR_CreateOne(doc As NotesDocument, nid As String) As String
 		u.MailFileStatus = "HOME_MISSING_COPY_ELSEWHERE"
 		u.ReplicaStatus = "NOT_REQUESTED (copy exists on " & via & ")"
 		Call BR_Audit(u, gMode, "RECOVER_MAIL", "SKIPPED", BR_Elapsed(t0), "HOME_MISSING_COPY_ELSEWHERE: missing on " & srv & " but exists on " & via & _
-		" - NOT created (a new file would get a new replica ID). Create a replica from " & via & " back to " & srv & " (RUNBOOK-cluster-reconciliation F1)")
+		" - NOT created (a new file would get a new replica ID). Create a replica from " & via & " back to " & srv & " (RUNBOOKS.html, Runbook 1 step D3)")
 		BR_Log LVL_WARN, "SKIP create " & srv & "!!" & u.MailFile & " : a replica exists on " & via
 		BRR_CreateOne = "SKIP:elsewhere"
 		Exit Function

@@ -212,8 +212,7 @@ function Test-Versions {
         @{ File = 'scripts\windows\bulkreg.cmd';                Pattern = 'BulkReg ([0-9.]+)' },
         @{ File = 'tools\BulkReg_AuditViewer.html';              Pattern = '>v([0-9.]+)<' },
         @{ File = 'README.md';                                  Pattern = 'BulkReg ([0-9.]+)' },
-        @{ File = 'CHANGELOG.md';                               Pattern = '\| \*\*([0-9.]+)\*\* \|' },
-        @{ File = 'docs\BulkReg_Admin_Guide.html';               Pattern = 'Version ([0-9.]+)<' }
+        @{ File = 'RUNBOOKS.html';                              Pattern = 'Version ([0-9.]+)</span>' }
     )
     if ($Version -eq $want) { Pass "bulkreg.ps1 $Version" } else { Fail "bulkreg.ps1 is $Version, VERSION is $want" }
     foreach ($c in $checks) {

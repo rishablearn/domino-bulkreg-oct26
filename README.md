@@ -1,236 +1,197 @@
-# BulkReg – Bulk registration of DirSync users in HCL Domino (ID Vault)
+# BulkReg 4.7.0 – Bulk registration of DirSync users in HCL Domino (ID Vault)
 
-BulkReg 4.7.0 · run from the **HCL Domino Administrator client on Windows** · Domino 14.x
-**Full step-by-step guide (start here):** `docs/BulkReg_Admin_Guide.html` (last updated for 4.4.0; the release notes below and `CHANGELOG.md` cover what changed since). It assumes nothing exists and walks through every click: directory roles, CA/RA, ID Vault, Security Settings, explicit policy, folders, config, bulkreg.nsf, library, agents, signing, then each batch.
+Run from the **HCL Domino Administrator client on Windows** · Domino 14.x · mail servers on RHEL or Windows.
 
-## Runbooks (start here for operations)
-- **`RUNBOOK-2-daily-operations.md`**: every working day. Start-of-day checks, registering a batch step by step (01 → 02 → review → 03 dry/live → 08 dry/live → 04 → passwords), end-of-day, weekly and monthly tasks, quick fixes.
-- **`RUNBOOK-1-check-reconcile-repair.md`**: when something is wrong or unknown. One fixed sequence: Prepare → Check (read-only) → Decide → Repair (11, manual cluster fixes, 12, 13, AdminP replicas, 02/03, optional 14) → Verify, with exit criteria and a ticket record.
-- **Both runbooks on one HTML page:** `docs/BulkReg_Runbooks.html` (built by `python3 scripts/build_docs_html.py`).
+**Two documents, nothing else to read:**
 
-## Mail cluster reconciliation (2 DC + 2 DR)
-- **`RUNBOOK-cluster-reconciliation.md`**: which existing agents cover the cluster (09, 04, 13), the review findings and their status, and the step-by-step procedure for RHEL servers with 2 home servers (DC) + 2 DR, with the remediation for each status. HTML: `docs/BulkReg_Runbook_Cluster_Reconciliation.html` (built by `python3 scripts/build_docs_html.py`). New read-only helper **`scripts/windows/BulkReg_ClusterReconcile.ps1`** builds one user x member matrix (DC/DR copies, status, remediation, orphans, coverage, HTML report) from `RECON_<run>_all.csv` (agent 09) and the per-server mail lists. Tested on synthetic data only.
+| Document | Use it for |
+|---|---|
+| **`README.md`** (this file) | What the kit is, first-time setup, upgrade, configuration, agents, scripts |
+| **`RUNBOOKS.html`** | Operations, step by step. **Runbook 2:** every working day (register users, daily/weekly/monthly checks). **Runbook 1:** check, reconcile and repair when something is wrong |
 
-## What changed in 4.6.0: 12 - Remove Duplicates and 13 - Recover Users
-- **One agent that checks everything against the Domino Directory and the mail servers and repairs it in one run:** removes unregistered duplicates, creates missing mail files, replaces cut-off ones, closes stale batch files that make 02 build nothing, verifies and requests cluster replicas. Mail servers are read from CSV lists (`scripts/linux/bulkreg_list_mailfiles.sh`, `scripts/windows/BulkReg_ListMailFiles.ps1`). Safe to run again after any stop or hang; works the same for users registered by 4.5 or older. Several machines: `PartitionCount`/`PartitionIndex` + a log-database guard. Procedure: **`SOP-recover-failed-users.md`** (HTML: `docs/BulkReg_SOP_Recover_Failed_Users.html`). Library `lotusscript/BulkRegRecover.lss`, agent `lotusscript/Agent13_Recover.lss`. Agents 00-11 unchanged (12 is new in this release too). Upgrade: `DEPLOY-4.6.0.md`. Git helpers: `scripts/mac/sync_to_github.sh`, `scripts/windows/BulkReg_SyncFromGitHub.ps1`. Not compiled or run against Domino.
+Older guides, deployment notes, the release history and retired scripts are in `archive/` (see `archive/README.md`). They are kept for reference only.
 
-## What changed in 4.5.0
-- **Several machines in parallel:** `PartitionCount=2` on both machines, `PartitionIndex=1` on one and `2` on the other. Every user belongs to exactly one partition (hash of the Person UNID); 01/02 build only this machine's users, 08 repairs only them, 03 refuses a batch with users of another partition (`PartitionOverride=1` = deliberate take-over). Batch IDs carry the machine tag (`BATCH-<run>-<MachineId>-01`). No shared folder needed. Procedure: `PLAYBOOK-post-deploy-4.5.0.md` (HTML: `docs/BulkReg_PostDeploy_Playbook_4.5.0.html`), including the data to collect from each machine and how to copy it. Upgrade: `DEPLOY-4.5.0.md` (HTML: `docs/BulkReg_Deploy_4.5.0.html`). Helpers: `scripts/windows/BulkReg_CollectEvidence.ps1` and `BulkReg_CompareMachines.ps1` (read-only). HTML is rebuilt from the Markdown with `python3 scripts/build_docs_html.py`. Not compiled or run against Domino; the helpers were not run either.
+> **Not yet compiled or run against Domino.** The code is written against the HCL 14.5 documentation. Do the pilot (Setup, step 9) before any production batch.
 
-## What changed in 4.4.0
-- **bulkreg.ini upgrades are incremental:** `scripts\windows\bulkreg.cmd IniCompare` shows what your file lacks (with the release that added each key), what is unknown or retired, which `<PLACEHOLDER>`s remain and which values differ from the template; `IniUpgrade` previews and `IniUpgrade -Yes` adds only the missing keys with their comments (backup, read-back check, diff). Your values are never changed. No administrator rights needed.
-- **Duplicate users by mail file, ID file and ID vault:** `DuplicateCheckMailFile`, `DuplicateCheckIDFile`, `DuplicateCheckVault` (own switches; guard on). 01/02 flag `ERROR:DUPLICATE_MAILFILE / _IDFILE / _VAULT`, 03 skips the user (`SKIPPED_DUPLICATE`); 09 adds `_duplicate_ids.csv`. Nothing is deleted.
-- Upgrade: `DEPLOY-4.4.0.md`. Not compiled or run against Domino.
+---
 
-## What changed in 4.2.0 - 4.3.0
-- **Names with extra blanks:** one blank between the words whatever AD delivers (`FLT  LT ABC   XYZ 1000ops` -> `FLT LT ABC XYZ 1000OPS`). The "common name differs" check ignores blanks and case and only WARNS about a really different name (`CnMismatchAction`), so one odd user no longer stops the run.
-- **Chunked registration:** 03 registers in chunks (`RegisterChunkSize=10`), pauses between them, stops cleanly on `<BatchDir>\STOP.txt` and **resumes** a half-done batch (`<id>_inprogress.flag`).
-- **08 - Repair Missing Mail Files** replaces the retired 07: works from the directory (no batch file needed), per mail server in parallel, finds missing and incomplete mail files, never overwrites a file with data.
-- **09 - Reconcile:** CSV files (`RECON_<run>_all / _missing_users / _missing_mail / _orphan_mail / _gaps / _duplicates`) for missing users, registered-but-no-mailbox, orphan mail files and stray blanks in names.
-- **10 - Audit Log Maintenance:** archive to CSV, verify, then purge old log documents; deletes old debug logs. `LogDbLevel=WARN` / `LogDbAudit=CHANGES` stop the log database growing. Retention periods are defaults: agree them with audit/compliance.
-- **11 - Batch Manager (4.3.0):** state of every batch, resume stopped or hung runs (run 03 again; RESUME / REMAINDER / CLOSE for batches that finished incomplete), CSV report. `bulkreg Stop` / `Unstop` for a clean stop. The `FullNameAfter` of the reviewed batch row is the name the user is created with.
-- **12 - Remove Duplicates (since 4.6.0):** removes unregistered Person documents that are full duplicates (name, ops number / short name, Internet address, first and last name) of a registered user. Input: `RECON_<run>_duplicates.csv` of 09 (only `DO_NOT_REGISTER` rows). DryRun first (`DEDUP_DRYRUN_<run>.csv`), then DryRun=0 and type `REMOVE`; method `DuplicateDeleteMethod` = ADMINP / DIRECT / AUTO; DXL snapshot before each removal; never deletes mail files, ID files or the keeper. Run 09 again afterwards.
-- **4.3.0 - gaps, duplicates, aborted batches:** 09 writes `_gaps.csv` (not registered / no mail / no vault / duplicate) that 08 accepts as scope; `DuplicateGuard=1` stops a second identity being registered (`SKIPPED_DUPLICATE`), `_duplicates.csv` lists them for manual resolution; Agent 11 `RECOVER <batch id>` analyses an aborted batch (read-only).
+## 1. What it does
 
-## What changed in 4.1.0
-- **Name separator:** `LastNameSeparator=SPACE` (or `BLANK`) gives `CN=SGT ABC XXZ 11100OPS/O=Demo` (JobTitle + one blank + short name). A plain blank in bulkreg.ini would be trimmed, hence the keyword.
-- **Fast registration:** `MailFileDeferred=1` registers users **without** creating the mail file; the agent `BulkReg\08 - Repair Missing Mail Files` (was 07 in 4.1.0) creates the missing files afterwards from `MailTemplate` (title, ACL, cluster replicas; `MailCreateMaxPerRun`; honors `DryRun`). Run it right after each live batch: until then mail for those users cannot be delivered. Several Notes clients can run 07 on different batch files in parallel. `MailFileDeferred=0` keeps the old behaviour.
-- **Clean-up:** the unused AutoSync hooks were removed from both libraries (re-paste both).
-
-## What changed in 3.9.x (still valid in 4.4.0)
-Preflight checks all users (`PreflightScope=ALL`, `_batchplan.txt` shows the split); Build Batch writes all batch files in one run (`BATCH-<run>-01.csv`, `-02.csv` ...); the registration last name is built from `LastNameField` (JobTitle) + separator + short name and upper-cased (e.g. `SGT ABC XXZ 11100OPS`, see 'Unique last name' below); users are filled into the `HomeServers` pool (`HomeServerAssignment=FILL`: first server up to 2500, then the next; mapping rule `AUTO`); the short name comes from the AD samaccountname item (`ShortNameFields`), never the FullName; a missing Internet address is constructed as `<shortname>@<InternetDomain>`; Domino on Linux (`ServerOS=LINUX`, `/local/notesdata`, paths sent as `mail1/smith.nsf`). The audit and batch files carry `FullNameAfter` (the Person name after registration); the Person item `JobTitle` (rank, first, last from AD) is registered as the last name. Details: `CHANGELOG.md`. Upgrade steps: `DEPLOY-4.0.1.md`.
-
-## Unique last name (since 4.0.1; separator SPACE since 4.1.0)
-`LastName = <LastNameField> + <LastNameSeparator> + <ShortName | sAMAccountName>`, upper case, e.g. JobTitle `analyst` + short name `jdoe` -> **`ANALYST-JDOE`** -> Notes name `ANALYST-JDOE/Demo` (first name stays empty). Keys in `bulkreg.ini`: `LastNameField`, `LastNameSuffixFields` (default `ShortName,sAMAccountName`, empty = no suffix), `LastNameSeparator` (`SPACE` = one blank, or any text such as `-`), `LastNameUppercase` (`1`), `LastNameBackupField` (`Location`, empty = off), `LastNameBackupOverwrite` (`1`). After the name is verified the generated value is copied to the Person item `Location`. `FullNameAfter` shows the same value with the organization once. ERRORs: empty source item, no usable suffix, `OrgUnit` equal to the organization. Mail file stays `<shortname>.nsf`. Users registered earlier (e.g. with `LastName=JobTitle`) are never renamed: for a registered Person document the last name is read as it is, and Verify only reads. `Location` is not allowed as a MatchField in `server_mapping.csv`. Not compiled or run against Domino.
-
-## Welcome screens (3.9.9)
-bulkreg.nsf and bulkreg_log.nsf open on a branded welcome screen instead of an empty view. In the Notes client this is the **About This Database** document (the "open designated Page" launch option exists for the web only). bulkreg.nsf: create the agent `BulkReg\06 - Install Welcome Page` (`lotusscript/Agent06_InstallWelcomePage.lss`, Shared, Action menu selection, Target None) and run it once from **Actions > BulkReg** (guide B18a). bulkreg_log.nsf: `00 - Set Up Log Database` creates it together with the views (guide B20a). Both also set the launch option *Show About Application document*; if it does not open by itself, set it in Database Properties > Launch tab. The screen is native Notes rich text (tables, fonts, colours); the Notes client does not render pass-through HTML. The agents report the import result, including an error text if the import fails.
-
-## Updating to a new release
-A release only changes the two script libraries. In Designer replace the whole content of **BulkRegCommon**, then **BulkRegAgents**: click in the editor, Ctrl+A, paste the whole .lss file (Designer puts Options, Declarations and every Sub/Function in place automatically), Ctrl+S, run **Tools > Recompile All LotusScript** and re-sign the database (guide B17a). The agents stay as they are.
-
-## Agent run order (per batch)
-All agents run from bulkreg.nsf > **Actions > BulkReg** in the Windows Domino Administrator client.
-
-| # | Agent / action | DryRun | Result |
-|---|---|---|---|
-| 1 | **01 - Preflight Check** | any | Fix ERRORs; create the mail folders listed in `_mailfolders.txt` |
-| 2 | **02 - Build Batch** | any | `BATCH-<id>.csv` + `_summary.txt` (nothing registered) |
-| 3 | **You review** `BATCH-<id>.csv` | – | Include Y/N, server, mail file checked |
-| 4 | **03 - Register Batch** | **1** | `BATCH-<id>_dryrun_<run>.csv`: every row WOULD_REGISTER |
-| 5 | set `DryRun=0` | 0 | – |
-| 6 | **03 - Register Batch** (type the batch ID) | **0** | `BATCH-<id>_results.csv`, batch DONE |
-| 7 | set `DryRun=1` | 1 | – |
-| 8 | **04 - Verify Registration and Vault** (choose the batch; repeat later until all replicas are OK) | any | REGISTERED + IN_VAULT + MAILFILE_OK + REPLICAS_OK |
-| 9 | Hand over passwords, delete secrets | 1 | Next batch: back to 1 (or 2) |
-
-- **First time only:** run steps 2–8 once with a 2-user pilot batch.
-- **Agent 05** (text-file export) is **not** part of this sequence.
-- **DryRun** only affects agent 03. `1` = simulate everything and change nothing (the batch stays open). `0` = register for real (the batch is closed). Always dry-run first, then run live on the same batch file, then set it back to `1`.
-- **Where the databases live:** `bulkreg.nsf` (code only) is **local** on the admin workstation, locally encrypted (guide B13–B14). `bulkreg_log.nsf` is on a **server** (guide B15): operators get Author + Create documents, no Delete. Preflight checks both.
-- **Central log database is required:** create `bulkreg_log.nsf` (template -Blank-) on a server and set `LogServer` / `LogDb`. BulkReg writes structured Run, Entry and Audit documents; the database owner runs **00 - Set Up Log Database** once to create 8 categorized views (runs by date, batches, users, results, home servers, problems, skipped users, full log - guide B20a, D4a). If the database can't be opened, the agents stop before doing anything.
-- **Users without an Internet address are skipped and flagged** (`SkipNoInternetAddress=1`): not put into a batch, listed in `BATCH-<id>_skipped_no_internet_address.csv` and in log view 7. They are picked up automatically once AD/DirSync provides the address.
-- **03 cannot run without a batch file from 02**, and each batch can be registered live only once.
-
-## What it does
-DirSync creates Person documents for AD users, but those users have no Notes ID and no Domino mail file. BulkReg turns them into **full Domino users** in **reviewed batches**, using HCL's `NotesRegistration.ContactNoteID`, which upgrades the existing Person document in place. For each user it:
+DirSync creates Person documents for AD users, but those users have no Notes ID and no mail file. BulkReg turns them into **full Domino users** in **reviewed batches**, using `NotesRegistration` on the existing Person document. For each user it:
 
 - creates a **Notes ID**, deposited in the **ID Vault** through the policy;
-- creates a **Domino mail file** on the user's **home server** (for example `mail1\smith.nsf`), and points the Person document at it;
-- requests a **replica of the mail file on every other member of the mail cluster** (AdminP "Create Replica", same path).
+- creates a **mail file** on the user's **home server** (for example `mail1/smith.nsf`) and points the Person document at it;
+- requests a **replica of the mail file on every other mail-cluster member** (AdminP Create Replica, same path).
 
-Every action is audited.
+Every action is audited (CSV per run in `C:\BulkReg\audit\` and the central log database `bulkreg_log.nsf`). Nothing is registered without a batch file you reviewed, a dry run, and the batch ID typed as approval.
 
-**Mail files (`bulkreg.ini`, guide D3a):**
-- **Name from `MailFileNaming`**: `SHORTNAME` (the template setting) → `<shortname>.nsf`; `LASTNAME` (built-in default) → `smith.nsf` (`Müller` → `mueller.nsf`); `FIRSTINITIAL_LASTNAME` → `jsmith.nsf`.
-- **Unique per home server.** A name is checked against all mail folders on the server, Person documents, open batches and the batch itself. A clash becomes `smith2.nsf` (`MailFileCollision=SUFFIX`), or the row is excluded (`ERROR`).
-- **Numbered folders** `mail1`, `mail2` … **directly under the Domino data directory** (next to the existing `mail` folder, not inside it), with at most `MailFilesPerFolder=1000` files each, counting files already there. `MailFolderPrefix=mail` is the name **without** the number; BulkReg rejects `mail1` or `mail\mail`. Existing folders in `MailExistingFolders` (default `mail`) are only checked for duplicate names and never written to.
-  ```
-  <Domino data directory>   D:\Domino\Data  or  /local/notesdata
-    |-- mail\     existing mail files (names checked, untouched)
-    |-- mail1\    new mail files    1-1000
-    |-- mail2\    new mail files 1001-2000
-  ```
-- **Prerequisite: pre-create the folders on every home server**, one per 1000 users: 5,000 users → `mail1`–`mail5`, 10,000 → `mail1`–`mail10`. Set `MailFolderMax` to the number you created; Build Batch never assigns a higher folder. Preflight writes the exact folders and commands per server to `C:\BulkReg\audit\BulkReg_Preflight_<run>_mailfolders.txt`.
-- **Recorded everywhere:** every decision is written to the batch file (`MailFile`, `MailFileNote`), the batch summary (folder fill), and the audit and results CSVs (`MailFile`, `MailFileStatus`, `MailFileNote`).
-- **Mail file ACL:** your admin ID (or the names in `MailACLManager`) gets **Manager**; the user (owner) gets **Editor + Delete documents** (`MailOwnerAccess=EDITOR`). Verify reports and corrects deviations.
-- **Optional settings:** `MailTemplate`, `MailACLManager`, `MailQuotaSizeLimit`, `MailCreateFTIndex`.
+**Reference environment:** one mail cluster of 4 servers. DC1 and DC2 are home servers (about 2,500 users each); DR1 and DR2 hold replicas. Every member holds every mail file.
 
-**Mail cluster (`MailClusterServers`, guide B12.7 and D3c):** list all cluster members once in `bulkreg.ini`. For every user whose home server is a member:
-- Agent 03 posts an AdminP **Create Replica** request for each other member right after registration (`CreateClusterReplicas=1`); Agent 04 checks each replica by replica ID (`REPLICAS_OK 3/3`).
-- Names and folders are allocated **once for the whole cluster**: `smith.nsf` is unique on every member and `mail1`…`mailN` hold max 1000 files everywhere. Create the folders on **every** cluster member.
+---
 
-Example: one cluster of 4 servers (2 DC, 2 DR), 2500 users on each of the two DC home servers:
+## 2. Kit contents
+
 ```
-MailClusterServers=DominoADMail/Demo,DominoADMail2/Demo,DominoADMailDR1/Demo,DominoADMailDR2/Demo
-BatchSize=1000   MailFolderMax=5   (5000 users -> mail1..mail5 on all 4 servers)
-Wave 1  server_mapping.csv:  *;*;DominoADMail/Demo;;;;;    -> 3 batches (1000+1000+500)
-Wave 2  server_mapping.csv:  *;*;DominoADMail2/Demo;;;;;   -> 3 batches (1000+1000+500)
+README.md, RUNBOOKS.html   the two documents
+VERSION                    current release (4.7.0)
+config/        bulkreg.ini, server_mapping.csv               (templates, no secrets)
+lotusscript/   BulkRegCommon, BulkRegAgents, BulkRegRecover, BulkRegDelete   (script libraries: all code)
+               Agent00 ... Agent14                           (one-line agents: Use + Call BR_Run...)
+scripts/windows/  bulkreg.cmd + bulkreg.ps1                  helper (Check, DryRun, Batches, Stop, Versions ...)
+                  BulkReg_ClusterReconcile.ps1               cross-cluster mail report (read-only)
+                  BulkReg_ListMailFiles.ps1                  mail-file list of a Windows mail server (read-only)
+                  BulkReg_WatchNotes.ps1                     Notes client handle/memory watcher (read-only)
+                  BulkReg_SyncFromGitHub.ps1                 safe pull of the kit from GitHub
+scripts/linux/    bulkreg_list_mailfiles.sh                  mail-file list of a RHEL mail server (read-only)
+scripts/mac/      sync_to_github.sh                          commit + push from the Mac
+scripts/docs/     RUNBOOK-1/2 .md + build_runbooks.py        source of RUNBOOKS.html
+tools/            BulkReg_AuditViewer.html                   offline viewer for audit CSVs
+archive/          older documents and retired scripts
 ```
 
-## You always know who is registered
-| Stage | Agent | Result |
+---
+
+## 3. Agents (bulkreg.nsf > Actions > BulkReg)
+
+| Agent | What it does | Changes Domino? |
 |---|---|---|
-| 1 Build | `BulkReg\02 - Build Batch` | `C:\BulkReg\batches\BATCH-<id>.csv` (default 1000 users) + `_summary.txt` (counts per home server and policy). Read-only. |
-| 2 Review | You, in Excel | Set `Include=N` to skip users; correct HomeServer / MailFile / OrgUnit / Policy / Groups / VaultServer / ClusterReplicas. Save as CSV UTF-8. |
-| 3 Register | `BulkReg\03 - Register Batch` | Registers **only** the Include=Y rows of the file you choose, after a per-server summary and you typing the **batch ID**. Writes `BATCH-<id>_results.csv`. |
-| 4 Verify | `BulkReg\04 - Verify Registration and Vault` | Registration, vault, mail file and replica status for that batch (`_verify_<run>.csv`). |
+| 00 - Set Up Log Database | Creates the views of `bulkreg_log.nsf` (database owner, once) | Log DB design only |
+| 01 - Preflight Check | Checks environment, mapping and candidates; writes the mail folders to create | No |
+| 02 - Build Batch | Writes `BATCH-<id>.csv` + summary for review | No |
+| 03 - Register Batch | Registers the `Include=Y` rows of a reviewed batch (dry run first, type the batch ID) | **Yes** |
+| 04 - Verify Registration and Vault | Registration, vault, mail file, replicas for one batch | Fixes title/ACL only after a prompt |
+| 05 - Export to Registration Text File | Optional export; not part of the normal sequence | No |
+| 06 - Install Welcome Page | Welcome screen of bulkreg.nsf (once) | bulkreg.nsf only |
+| 08 - Repair Missing Mail Files | Creates missing mail files (needed daily because `MailFileDeferred=1`); type `REPAIR` | **Yes** |
+| 09 - Reconcile | Directory vs batches vs mail servers: gaps, duplicates, orphans (`RECON_<run>_*.csv`) | No |
+| 10 - Audit Log Maintenance | Exports, verifies, then purges old log documents; type `PURGE` | Log DB only |
+| 11 - Batch Manager | State of every batch; `RECOVER` / `RESUME` / `REMAINDER` / `CLOSE <id>` | Batch files only |
+| 12 - Remove Duplicates | Removes unregistered full duplicates from `_duplicates.csv`; type `REMOVE` | **Yes** |
+| 13 - Recover Users | Checks every user and repairs: mail files, cut-off files, stale batches, replicas; type `RECOVER` | **Yes** |
+| 14 - Delete Users | Deletes failed, unregistered users you list; type `DELETEUSERS` | **Yes** |
 
-**Notes names:** with `CertifierName=/Demo` users become `Neha Arora/Demo` (with OrgUnit Sales: `Neha Arora/Sales/Demo`). The batch file shows each user's `NotesName` before registration, and 03 stops at the first wrong name. Every new mail file gets the user's name as its database title (`MailFileTitle={CN}`).
+`DryRun=1` in `bulkreg.ini` makes every agent report only. Each live run asks you to type a word. Create `STOP.txt` in the batch folder (`bulkreg.cmd Stop`) to stop any chunked run cleanly; run the agent again to resume.
 
-Explicit policy names are written as Domino stores them: `*/PolicyName`. Agent 03 never searches names.nsf by itself. Each row's `objectGUID` must still match the Person document. A user in an OPEN batch is never selected into another batch.
+---
 
-## Names and policies (examples use the organization Demo)
-| Object | Accepted forms |
-|---|---|
-| Servers (registration, home, vault) | `CN=DominoADMail/O=Demo` **or** `DominoADMail/Demo` (also with an OU: `CN=DominoADMail/OU=EMEA/O=Demo`) |
-| CA certifier (`CertifierName`) | `/Demo` (users become `Neha Arora/Demo`) or `/Sales/Demo`; `Demo` and `O=Demo` are accepted and converted to `/Demo` |
-| **Organizational policy** | `*/Demo`, `*/Sales/Demo`. Domino applies it **automatically** at registration. Leave Policy empty (`-` in the mapping) and set `OrgPolicyAssignsVault=1`. |
-| **Explicit policy** | `*/DirSync-Vault`. Name it in `DefaultPolicy` or in the mapping's Policy column. |
+## 4. First-time setup
 
-Mapping columns: empty = use the default from bulkreg.ini; `-` = explicitly none.
+Click-by-click detail for every step: `archive/docs/html/BulkReg_Admin_Guide.html` (Part B; written for 4.4.0, still valid for these steps).
 
-## Multiple servers: `config\server_mapping.csv`
-- **Registration server:** one per Domino domain (the directory master). All registrations run against it.
-- **Home servers:** any number. Each user's home server (where the mail file is created) comes from the mapping file and can be reviewed per row in the batch file.
-- **Mail cluster:** replica servers come from `MailClusterServers` in bulkreg.ini (all members except the home server), not from the mapping. Column 8 only overrides it for special cases.
-- **ID Vault:** decided by the user's policy (explicit policy from the mapping or `DefaultPolicy`, or an organizational policy). The optional `VaultServer` column is only where BulkReg checks `IsIDInVault`.
+| # | Do | Done when |
+|---|---|---|
+| 1 | **Prerequisites:** admin ID with Editor + roles in the Domino Directory; Registration Authority on the CA (or certifier ID); ID Vault and a Security Settings + policy that assigns it; AdminP allowed to create replicas on all cluster members; backups of `names.nsf` | Confirmed in the change ticket |
+| 2 | **Mail folders:** create `mail1 … mailN` (one per 1,000 users) directly under the data directory on **every** cluster member (e.g. `/local/notesdata/mail1`, owned by the Domino OS user) | Folders exist on all 4 servers |
+| 3 | **Workstation folders:** copy the kit to `C:\BulkReg\kit`, then `scripts\windows\bulkreg.cmd Init` (creates and restricts `C:\BulkReg\{config,batches,ids,secure,audit,cert}`) | Folders restricted |
+| 4 | **Configure:** copy `config\bulkreg.ini` and `config\server_mapping.csv` to `C:\BulkReg\config\` and fill them (section 5). `bulkreg.cmd Check` | No `<PLACEHOLDER>`, `DryRun=1` |
+| 5 | **Log database:** create `bulkreg_log.nsf` (template -Blank-) on a server; operators get Author + Create documents, no Delete. Set `LogServer` / `LogDb` | Opens from the workstation |
+| 6 | **Tool database:** create `bulkreg.nsf` **locally** on the workstation, locally encrypted, only your admin ID in the ACL | Exists |
+| 7 | **Code (Designer):** create the script libraries in this order, each by pasting the whole `.lss` file: `BulkRegCommon`, `BulkRegAgents`, `BulkRegRecover`, `BulkRegDelete`. Then one agent per `lotusscript\AgentNN_*.lss` file, named exactly as in its header (`BulkReg\01 - Preflight Check` …), Shared, *On event > Action menu selection*, Target *None*. Never use `\|` in a name. **Tools > Recompile All LotusScript**, sign the database | Compiles without errors, signed |
+| 8 | **First start:** run 00 (log views) and 06 (welcome page) once; accept the execution security alert for your admin ID only | Views and welcome page present |
+| 9 | **Pilot:** follow `RUNBOOKS.html`, Runbook 2, step R0 (2 test users, whole sequence) | Both users `REGISTERED`, `IN_VAULT`, `MAILFILE_OK`, `REPLICAS_OK` |
 
-**How the mapping file works** (full instructions and examples: guide **B12**):
-- **One line per rule.** Each rule has 8 columns separated by `;` (7-column rules from 3.1 still work):
+After the pilot, daily work follows `RUNBOOKS.html`.
 
-  `MatchField;MatchPattern;HomeServer;OrgUnit;Policy;Groups;VaultServer;ClusterReplicas`
-- **First match wins.** For every user the rules are read **top to bottom**. If the Person document field `MatchField` matches `MatchPattern` (not case-sensitive; `*` = any text, `?` = one character, `[a-l]` = one character from a range), that rule decides the user's home server, OU, explicit policy, groups and vault check server.
-- **Empty and `-` columns.** An empty column means "use the default from bulkreg.ini". A hyphen `-` means "none" (OrgUnit, Policy, Groups and ClusterReplicas).
-- **Catch-all last.** The last rule `*;*;<server>;;;;;` catches everyone else. **With only one home server, that single line is all you need.**
-- **No placeholders.** Any rule still containing `<…>` stops the agents.
-- **Test it before any batch.** `01 - Preflight Check` writes `BulkReg_Preflight_<run>_mapping.txt` with the number of users per rule.
+---
+
+## 5. Configuration
+
+### bulkreg.ini (key settings)
+
+| Key | Set to | Why |
+|---|---|---|
+| `DryRun` | `1` | Normal state; `0` only for one live run |
+| `RegistrationServer`, `DirectoryServer` | your directory master | All registrations run against it |
+| `CertifierName` | `/Demo` (your organization) | Users become `Neha Arora/Demo` |
+| `HomeServers` | the 2 DC servers | Pool for new users (`HomeServerAssignment=FILL`: up to 2,500 each) |
+| `MailClusterServers` | **all 4 members**, exact Domino names | Replicas are requested on every other member; names are unique cluster-wide |
+| `ServerOS`, `ServerDataDir` | `LINUX`, `/local/notesdata` | Paths are sent as `mail1/smith.nsf` |
+| `MailFileNaming` | `SHORTNAME` | `<shortname>.nsf`; a clash becomes `smith2.nsf` |
+| `MailFolderPrefix`, `MailFolderMax`, `MailFilesPerFolder` | `mail`, number of folders created, `1000` | Folder plan of step 2 |
+| `MailFileDeferred` | `1` | 03 registers fast without mail files; **08 creates them** (Runbook 2, R8–R9) |
+| `MailTemplate` | your mail template | Used by 08 and 13 |
+| `BatchSize`, `MailCreateMaxPerRun` | `1000` (or `250` on a slow client) | Short sessions keep the Notes client healthy |
+| `DefaultPolicy` / `OrgPolicyAssignsVault` | explicit `*/DirSync-Vault`, or `1` for an organizational policy | Decides the ID Vault |
+| `SkipNoInternetAddress`, `DuplicateGuard` | `1`, `1` | Users without an address or second identities are never registered |
+| `PartitionCount`, `PartitionIndex` | `1`, `1` | Only change when several machines register in parallel |
+| `RecoverCheckReplicas` | `0` | `1` only during reconciliation (Runbook 1) |
+
+After a kit update: `bulkreg.cmd IniCompare` shows missing keys, `bulkreg.cmd IniUpgrade -Yes` adds them with comments. Your values are never changed.
+
+**Last name:** `LastName = <LastNameField> + <LastNameSeparator> + <short name>`, upper case, e.g. JobTitle `SGT ABC XXZ` + `11100OPS` → `SGT ABC XXZ 11100OPS`. `LastNameSeparator=SPACE` gives one blank. Users registered earlier are never renamed.
+
+### server_mapping.csv (which user goes to which home server)
+
+8 columns separated by `;`: `MatchField;MatchPattern;HomeServer;OrgUnit;Policy;Groups;VaultServer;ClusterReplicas`.
+- Rules are read **top to bottom, first match wins** (`*` any text, `?` one character, not case-sensitive).
+- Empty column = default from `bulkreg.ini`; `-` = none.
+- **Last line is the catch-all** `*;*;<server>;;;;;`. With one home server per wave, that line is all you need; change it between waves.
+- 01 writes `BulkReg_Preflight_<run>_mapping.txt` with the number of users per rule: check it before every wave.
 
 ```
 MatchField;MatchPattern;HomeServer;OrgUnit;Policy;Groups;VaultServer;ClusterReplicas
-InternetAddress;*@emea.demo.com;DominoADMail2/Demo;EMEA;*/DirSync-Vault-EMEA;BR-EMEA;DominoVaultEMEA/Demo;
 Department;Sales*;DominoADMail/Demo;Sales;-;BR-Sales;;
 *;*;DominoADMail/Demo;;;;;
 ```
 
-**Waves:**
-- batches of 1000 (`BatchSize=1000`, one numbered mail folder per batch);
-- one home server per wave: change the catch-all line between waves (see the mail cluster example above);
-- `BatchServerFilter=DominoADMail2/Demo` for one server per wave;
-- `ExtraSelection` for a department or region.
-
-## Steps
-| Step | Do | Done when |
-|---|---|---|
-| 1 | Prerequisites: rights on the registration server; numbered mail folders pre-created on every home server **and every cluster member** (1 per 1000 users); AdminP may create replicas on the cluster members; CA (you are an RA) or certifier ID; every home server reachable; one explicit policy per group that assigns the vault; backups | Confirmed in the change ticket |
-| 2 | Folders `C:\BulkReg\{config,batches,ids,secure,audit,cert}`; restrict batches/ids/secure/cert (`bulkreg.cmd Init`) | Restricted |
-| 3 | Configure `bulkreg.ini` + `server_mapping.csv` | No `<PLACEHOLDER>`; DryRun=1 |
-| 4 | Build bulkreg.nsf: libraries `BulkRegCommon` then `BulkRegAgents` (all code), + 6 one-line agents named `BulkReg\00 - Set Up Log Database`, `BulkReg\01 - Preflight Check` … `BulkReg\05 - Export to Registration Text File` (+ `BulkReg\08 - Repair Missing Mail Files`, `BulkReg\09 - Reconcile`, `BulkReg\10 - Audit Log Maintenance`, `BulkReg\11 - Batch Manager`) (Shared, On event > Action menu selection, Target None; each contains `Use "BulkRegAgents"` and `Call BR_Run…()`). Do **not** use `\|` in agent names: it is the Notes alias separator. | Compiles, signed |
-| 5 | `01 - Preflight Check`: environment + candidates per home server | 0 environment errors; batch plan |
-| 6 | `02 - Build Batch` → review `BATCH-<id>.csv` + summary | Reviewed file approved |
-| 7 | `03 - Register Batch` with DryRun=1 | All rows WOULD_REGISTER |
-| 8 | Pilot batch of 2 users (once) | REGISTERED + IN_VAULT |
-| 9 | `03 - Register Batch` with DryRun=0, type the batch ID | Batch DONE |
-| 9b | Only with `MailFileDeferred=1` (or to repair): `08 - Repair Missing Mail Files` (batch, server or empty) | MAIL_CREATED for every user; also accepts `RECON_<run>_gaps.csv` as scope; then `09 - Reconcile` shows nothing missing |
-| 10 | `04 - Verify Registration and Vault` (choose the batch); hand over passwords; `PurgeSecrets` | All IN_VAULT, MAILFILE_OK, REPLICAS_OK. **Repeat 6–10.** |
-
-## PowerShell helper (optional)
-`scripts\windows\bulkreg.cmd` with these commands: `Init`, `Check`, `Batches` (list OPEN/DONE batches), `DryRun On|Off`, `Status [file]`, `Tail`, `PurgeSecrets [-IncludeIds] [-Yes]`, `Versions` (checks that every kit file carries the number in `VERSION`). Registration doesn't need it.
-
-## Kit contents
+Example for the reference cluster, 5,000 users:
 ```
-VERSION      current release (4.7.0)   ·   CHANGELOG.md   release history
-config/      bulkreg.ini, server_mapping.csv (templates – no secrets)
-lotusscript/ BulkRegCommon.lss + BulkRegAgents.lss    (the code of the manual agents)
-             Agent00_SetUpLogDatabase, Agent01_Preflight ... Agent05_ExportToBatchRegFile,
-             Agent06_InstallWelcomePage, Agent08_RepairMailFiles, Agent09_Reconcile,
-             Agent10_AuditMaintenance, Agent11_BatchManager, Agent12_RemoveDuplicates (.lss)
-                                                 (3 + 3 lines each: Use + Call BR_Run...)
-scripts/     windows/bulkreg.ps1 + bulkreg.cmd                 (optional helper)
-tools/       BulkReg_AuditViewer.html                          (optional, offline)
-docs/        BulkReg_Admin_Guide.html + build sources (content.js, build_html.js)
-archive/     linux-server-mode/                                (retired, not used)
-```
-**Audit folders:** every run writes into its own folder `C:\BulkReg\audit\<date>_<time>_<NN-Agent>_<MODE>` - for 03 the MODE is `DRYRUN` or `LIVE-PRODUCTION`, so simulations and production runs are never mixed up. Each folder has a `RUN_INFO.txt`.
-
-Batch files, ID files, passwords and audit logs contain personal data or secrets. They live in `C:\BulkReg\` and are blocked by `.gitignore`. Never commit them.
-
-## Push updates to your existing GitHub repo
-Run in Terminal from the project folder. Replace `<org-or-user>/<repo>` with your repo.
-
-**First time only (connect this folder to the repo you created):**
-```bash
-cd ~/CascadeProjects/"Domino Bulk user Registration - Oct 26"
-git remote -v                                          # empty = no remote yet
-git remote add origin https://github.com/<org-or-user>/<repo>.git
-git fetch origin
-git branch -a                                          # does remotes/origin/main exist?
-```
-- **If the GitHub repo is empty**, push:
-  ```bash
-  git push -u origin main
-  ```
-- **If it already has commits** (for example a README or LICENSE created on github.com), merge them, keep your local version of any conflicting file, then push:
-  ```bash
-  git pull origin main --allow-unrelated-histories --no-rebase -X ours -m "Merge GitHub initial commit"
-  git push -u origin main
-  ```
-
-**Every update afterwards:**
-```bash
-git status                       # review changes
-git add -A
-git commit -m "Describe the change"
-git pull --rebase                # pick up changes made elsewhere
-git push
+MailClusterServers=DominoADMail/Demo,DominoADMail2/Demo,DominoADMailDR1/Demo,DominoADMailDR2/Demo
+BatchSize=1000   MailFolderMax=5   (mail1..mail5 on all 4 servers)
+Wave 1  catch-all  *;*;DominoADMail/Demo;;;;;    -> 3 batches (1000+1000+500)
+Wave 2  catch-all  *;*;DominoADMail2/Demo;;;;;   -> 3 batches (1000+1000+500)
 ```
 
-**Useful checks:**
-```bash
-git log --oneline -5             # recent commits
-git remote -v                    # which repo you push to
-git diff --stat HEAD~1           # what the last commit changed
-```
+---
 
-## Verify before production
-The code is written against the HCL 14.5 documentation but has **not been compiled or run** on a live server. Run Steps 7–8 (dry run and pilot) first. See guide chapter 20.
+## 6. Upgrade to 4.7.0 (from 4.6.0)
+
+1. Pull the kit: `scripts\windows\BulkReg_SyncFromGitHub.ps1 -DryRun`, then without `-DryRun`.
+2. Designer: re-paste, in this order, `BulkRegCommon`, `BulkRegAgents`, `BulkRegRecover`, `BulkRegDelete` (create it if new), and the agent `BulkReg\14 - Delete Users` (new). The other agents changed only in their header comment: re-pasting them is optional.
+3. **Tools > Recompile All LotusScript**, re-sign the database.
+4. `bulkreg.cmd IniCompare`, then `bulkreg.cmd IniUpgrade -Yes` (adds the `DeleteUser*` keys).
+5. `bulkreg.cmd Versions`: every line PASS.
+6. Pilot on 2–3 test users: Runbook 1, D6 with `RecoverMaxCreates=10`.
+
+**What is new in 4.7.0:**
+- **Agents 08 and 13 never create a mail file that another cluster member still holds**, and never create one while a member does not answer (`HOME_MISSING_COPY_ELSEWHERE`, `MEMBER_UNREACHABLE`). Before, a lost home copy could be replaced by an unrelated empty database.
+- **Agent 14 - Delete Users** (failed, unregistered users from a CSV you approve).
+- **Cross-cluster mail report** `BulkReg_ClusterReconcile.ps1`; the Linux listing script follows symlinked mail folders.
+- Compile fix in `BulkRegDelete` (`Choose` does not exist in LotusScript). All files carry 4.7.0.
+- Documentation reduced to this README and `RUNBOOKS.html`.
+
+Full release history: `archive/docs/CHANGELOG.md` and `git log`.
+
+---
+
+## 7. Helper commands (`scripts\windows\bulkreg.cmd <command>`)
+
+| Command | Does |
+|---|---|
+| `Init` | Creates and restricts the `C:\BulkReg` folders |
+| `Check` | Checks configuration and folders |
+| `DryRun On` / `DryRun Off` | Sets `DryRun=1` / `0` in `bulkreg.ini` |
+| `Batches` | Lists batches: `OPEN`, `STOPPED HALF WAY`, `DONE` |
+| `Status [file]`, `Tail` | Summary of an audit CSV, last log lines |
+| `Stop` / `Unstop` | Creates / removes `STOP.txt` (clean stop of a running agent) |
+| `PurgeSecrets [-IncludeIds] [-Yes]` | Deletes handed-over initial passwords (and ID files) |
+| `IniCompare`, `IniUpgrade [-Yes]` | Compares / upgrades `bulkreg.ini` against the kit template |
+| `Versions` | Checks that every kit file carries the number in `VERSION` |
+
+---
+
+## 8. Data handling
+
+- Batch files, ID files, passwords, audit logs and reconciliation reports contain personal data or secrets. They live in `C:\BulkReg\` (restricted) and are blocked by `.gitignore`. Never commit or e-mail them.
+- Initial passwords in `C:\BulkReg\secure\`: hand over through your secure process, then `bulkreg.cmd PurgeSecrets`.
+- Retention (`LogEntryRetentionDays`, `LogAuditRetentionDays`, `AuditFolderRetentionDays`) are defaults: agree them with audit/compliance before running agent 10 live.
+- Suspected security incident (unexpected IDs or certificates, a password or ID file outside its folder): `bulkreg.cmd Stop` and call the Domino / security owner. Do not fix it yourself.
+
+---
+
+## 9. Keeping the kit in Git
+
+**Mac (where the kit is edited):** `scripts/mac/sync_to_github.sh` rebuilds `RUNBOOKS.html`, checks for secrets, commits and pushes (`--dry-run` to preview).
+**Windows (admin workstation):** `scripts\windows\BulkReg_SyncFromGitHub.ps1 -DryRun`, then without `-DryRun`; it lists the `.lss` files to re-paste into Designer.
+
+**Editing the runbooks:** change `scripts/docs/RUNBOOK-1-check-reconcile-repair.md` or `RUNBOOK-2-daily-operations.md`, then run `python3 scripts/docs/build_runbooks.py` (needs `pip install markdown`). Never edit `RUNBOOKS.html` by hand.
