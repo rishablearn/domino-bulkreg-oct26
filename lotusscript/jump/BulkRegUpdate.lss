@@ -74,6 +74,7 @@ Dim gUNote As String            ' audit database note shown with the result
 Dim gULines() As String         ' report lines of this run (become Entry documents)
 Dim gUNL As Integer
 Dim gUFirst As Boolean          ' first install into an empty bulkreg.nsf
+Dim gUListed List As Boolean    ' databases whose element names were written to the report
 Dim gUTrig As String, gUDocSet As String, gUTplLoaded As Boolean   ' agent settings of this database's own agent
 
 ' one element of the kit
@@ -98,7 +99,7 @@ Sub BRU_Run()
 
 	Set gUS = New NotesSession
 	Set ws = New NotesUIWorkspace
-	Set gULdb = Nothing: gUNote = "": gUNL = 0: gUFirst = False: gUTrig = "": gUDocSet = "": gUTplLoaded = False: gUMode = "": gUKitVer = "": gUReport = "": gUStart = Now
+	Set gULdb = Nothing: gUNote = "": gUNL = 0: gUFirst = False: Erase gUListed: gUTrig = "": gUDocSet = "": gUTplLoaded = False: gUMode = "": gUKitVer = "": gUReport = "": gUStart = Now
 	Set jdb = gUS.CurrentDatabase
 	gURun = Format$(Now, "yyyymmdd-hhnnss")
 	gUSep = "\"
@@ -381,15 +382,61 @@ Sub BRU_FindExisting(db As NotesDatabase, els() As BRUElem, n As Integer)
 	Call BRU_TitleMap(db, True, libs)
 	Call BRU_TitleMap(db, False, ags)
 	For i = 0 To n - 1
-		k = BRU_NormTitle(els(i).ElName)
-		els(i).NoteID = ""
 		If els(i).Kind = "LIB" Then
-			If IsElement(libs(k)) Then els(i).NoteID = libs(k)
+			els(i).NoteID = BRU_MapGet(libs, els(i).ElName)
 		Else
-			If IsElement(ags(k)) Then els(i).NoteID = ags(k)
+			els(i).NoteID = BRU_MapGet(ags, els(i).ElName)
 		End If
 	Next
+	k = LCase$(db.FilePath)
+	If Not IsElement(gUListed(k)) Then
+		gUListed(k) = True
+		Call BRU_Log("in " & db.FilePath & ": " & BRU_ListN(libs) & " libraries (" & BRU_ListTags(libs) & "); " & BRU_ListN(ags) & " agents (" & BRU_ListTags(ags) & ")")
+	End If
 End Sub
+
+' Note ID of the element called nm in a title map: first the full name ("bulkreg\01 - preflight check"), then, only
+' when exactly one element has it, the part after the last backslash ("01 - preflight check"). Designer can store an
+' agent's title without its Actions-menu part, so "BulkReg\01 - Preflight Check" and "01 - Preflight Check" match.
+Function BRU_MapGet(m List As String, nm As String) As String
+	Dim k As String, lf As String, hit As String, c As Integer
+	k = BRU_NormTitle(nm)
+	If IsElement(m(k)) Then
+		BRU_MapGet = m(k)
+		Exit Function
+	End If
+	lf = BRU_Leaf(k)
+	ForAll x In m
+		If BRU_Leaf(ListTag(x)) = lf Then
+			hit = CStr(x): c = c + 1
+		End If
+	End ForAll
+	If c = 1 Then BRU_MapGet = hit
+	If c > 1 Then Call BRU_Log("WARNING: " & c & " elements end in '" & lf & "': none of them is used for " & nm)
+End Function
+
+' Part after the last backslash (the whole text when there is none)
+Function BRU_Leaf(t As String) As String
+	Dim i As Integer
+	For i = Len(t) To 1 Step -1
+		If Mid$(t, i, 1) = "\" Then
+			BRU_Leaf = Mid$(t, i + 1)
+			Exit Function
+		End If
+	Next
+	BRU_Leaf = t
+End Function
+
+' A BulkReg agent title: "bulkreg\..." or, when Designer stored it without the menu part, "NN - ..."
+Function BRU_IsBulkRegTitle(t As String) As Boolean
+	Dim lf As String
+	If Left$(t, 8) = "bulkreg\" Then
+		BRU_IsBulkRegTitle = True
+		Exit Function
+	End If
+	lf = BRU_Leaf(t)
+	BRU_IsBulkRegTitle = (lf Like "## - *" And Left$(t, 15) <> "bulkreg update\")
+End Function
 
 ' Key for matching design element names: part before any "|" alias, lower case, single blanks.
 ' "BulkReg\01 -  Preflight Check|pre" and "bulkreg\01 - preflight check" are the same element.
@@ -409,7 +456,7 @@ Function BRU_HasBulkRegAgents(db As NotesDatabase) As Boolean
 	Dim ags List As String
 	Call BRU_TitleMap(db, False, ags)
 	ForAll x In ags
-		If Left$(ListTag(x), 8) = "bulkreg\" Then
+		If BRU_IsBulkRegTitle(ListTag(x)) Then
 			BRU_HasBulkRegAgents = True
 			Exit ForAll
 		End If
@@ -424,8 +471,8 @@ Function BRU_NormaliseAgent(x As String, nm As String) As String
 	If Not gUTplLoaded Then
 		gUTplLoaded = True
 		Call BRU_TitleMap(gUS.CurrentDatabase, False, jm)
-		If IsElement(jm(BRU_NormTitle(BRU_JUMP_AGENT))) Then
-			jdxl = BRU_ExportNote(gUS.CurrentDatabase, jm(BRU_NormTitle(BRU_JUMP_AGENT)))
+		If BRU_MapGet(jm, BRU_JUMP_AGENT) <> "" Then
+			jdxl = BRU_ExportNote(gUS.CurrentDatabase, BRU_MapGet(jm, BRU_JUMP_AGENT))
 			gUTrig = BRU_ElementText(jdxl, "trigger")
 			gUDocSet = BRU_ElementText(jdxl, "documentset")
 		End If
@@ -483,10 +530,10 @@ Function BRU_RemoveOldAgents(ws As NotesUIWorkspace, db As NotesDatabase, els() 
 	Dim ans As Variant, ttl As String, ag As NotesAgent, nOk As Integer, nBad As Integer
 	Call BRU_TitleMap(db, False, ags)
 	For i = 0 To n - 1
-		If els(i).Kind = "AGENT" Then keep(BRU_NormTitle(els(i).ElName)) = True
+		If els(i).Kind = "AGENT" And els(i).NoteID <> "" Then keep(UCase$(els(i).NoteID)) = True     ' the kit's agents, by note ID
 	Next
 	ForAll x In ags
-		If Left$(ListTag(x), 8) = "bulkreg\" And Not IsElement(keep(ListTag(x))) Then
+		If BRU_IsBulkRegTitle(ListTag(x)) And Not IsElement(keep(UCase$(CStr(x)))) Then
 			Set d = db.GetDocumentByID(CStr(x))
 			If Not (d Is Nothing) Then
 				lst = lst & "  " & CStr(d.GetItemValue("$TITLE")(0)) & Chr$(10): c = c + 1
@@ -502,7 +549,7 @@ Function BRU_RemoveOldAgents(ws As NotesUIWorkspace, db As NotesDatabase, els() 
 		Exit Function
 	End If
 	ForAll y In ags
-		If Left$(ListTag(y), 8) = "bulkreg\" And Not IsElement(keep(ListTag(y))) Then
+		If BRU_IsBulkRegTitle(ListTag(y)) And Not IsElement(keep(UCase$(CStr(y)))) Then
 			Set d = db.GetDocumentByID(CStr(y))
 			If Not (d Is Nothing) Then
 				ttl = CStr(d.GetItemValue("$TITLE")(0))
@@ -546,9 +593,9 @@ Function BRU_SiblingTemplate(db As NotesDatabase, els() As BRUElem, n As Integer
 	Next
 	Set jdb = gUS.CurrentDatabase
 	Call BRU_TitleMap(jdb, els(i).Kind = "LIB", jm)
-	k = BRU_NormTitle(BR_UIIf(els(i).Kind = "LIB", BRU_JUMP_LIB, BRU_JUMP_AGENT))
-	If IsElement(jm(k)) Then
-		t = BRU_ExportNote(jdb, jm(k))
+	k = BRU_MapGet(jm, BR_UIIf(els(i).Kind = "LIB", BRU_JUMP_LIB, BRU_JUMP_AGENT))
+	If k <> "" Then
+		t = BRU_ExportNote(jdb, k)
 		If InStr(t, "<code event=") > 0 Then
 			Call BRU_Log(LCase$(els(i).Kind) & " " & els(i).ElName & ": DXL template = this update database's " & BR_UIIf(els(i).Kind = "LIB", BRU_JUMP_LIB, BRU_JUMP_AGENT))
 			BRU_SiblingTemplate = t
@@ -1191,20 +1238,21 @@ End Function
 ' Libraries and agents in bulkreg.nsf that are NOT in the kit (they are not recompiled by this update)
 Function BRU_Others(db As NotesDatabase, els() As BRUElem, n As Integer) As String
 	Dim libs List As String, ags List As String, i As Integer, s As String, c As Integer
+	Dim kit List As Boolean
 	Call BRU_TitleMap(db, True, libs)
 	Call BRU_TitleMap(db, False, ags)
 	For i = 0 To n - 1
-		If els(i).Kind = "LIB" Then
-			If IsElement(libs(BRU_NormTitle(els(i).ElName))) Then Erase libs(BRU_NormTitle(els(i).ElName))
-		Else
-			If IsElement(ags(BRU_NormTitle(els(i).ElName))) Then Erase ags(BRU_NormTitle(els(i).ElName))
-		End If
+		If els(i).NoteID <> "" Then kit(UCase$(els(i).NoteID)) = True
 	Next
 	ForAll x In libs
-		s = s & "  library " & ListTag(x) & Chr$(10): c = c + 1
+		If Not IsElement(kit(UCase$(CStr(x)))) Then
+			s = s & "  library " & ListTag(x) & Chr$(10): c = c + 1
+		End If
 	End ForAll
 	ForAll y In ags
-		s = s & "  agent   " & ListTag(y) & Chr$(10): c = c + 1
+		If Not IsElement(kit(UCase$(CStr(y)))) Then
+			s = s & "  agent   " & ListTag(y) & Chr$(10): c = c + 1
+		End If
 	End ForAll
 	If c > 0 Then BRU_Others = Chr$(10) & "NOT in the kit, left as they are (recompile them in Designer if they Use a BulkReg library):" & Chr$(10) & s & Chr$(10)
 End Function
