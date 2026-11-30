@@ -4,7 +4,7 @@ Applies to BulkReg **4.7.0**. Environment: one mail cluster of 4 RHEL servers (D
 
 Use this runbook when something is wrong or unknown: after a failed or stopped run, after a merge of machines, before an audit, or when the weekly check (Runbook 2, W1) shows gaps. For normal daily registration use **`RUNBOOK-2-daily-operations.md`**.
 
-> **Not yet run against production.** Agents 12, 13, 14 and the 4.7.0 changes to 08/13 have not been compiled or piloted. The report script was tested on synthetic data only. Pilot every live step on 2–3 test users first.
+> **Status (2026-11-30):** all 4.7.0 code (including agents 12–15 and the 08/13 changes) compiles on Domino; it has **not yet run in production**. The cluster report script was tested on synthetic data only. Pilot every live step on 2–3 test users first.
 
 **Golden rules**
 

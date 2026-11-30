@@ -4,7 +4,7 @@ Applies to BulkReg **4.7.0**. Environment: one mail cluster of 4 RHEL servers (D
 
 Use this runbook every working day to register new DirSync users and keep the system healthy. If a check below fails, or users are missing, duplicated or half-registered, switch to **`RUNBOOK-1-check-reconcile-repair.md`**.
 
-> **Not yet run against production.** Do the 2-user pilot (first time only, step R0) before the first real batch.
+> **Status (2026-11-30):** the 4.7.0 code is installed and compiles on Domino (jump database, section U). The agents have not yet run in production: do the 2-user pilot (first time only, step R0) before the first real batch.
 
 **Golden rules**
 
@@ -154,7 +154,8 @@ These two elements are the **only** code you ever paste, and they are also the D
 | U6 | Run the agent again > **2. UPDATE**. After the scratch test a short confirmation shows how many elements are **replaced** and which are **new** (the full list is in the report). Type `UPDATE` (any case) in the field and click **OK**. An existing `bulkreg.nsf` is updated in place: names are matched ignoring case, extra blanks, aliases and the `BulkReg\` menu part; every agent gets the kit's name in its category submenu (BulkReg 1. Setup … 5. Maintenance; an agent with another name is moved: imported under the kit name, old note removed); every agent is set to Action menu selection / Target None. | **UPDATE DONE**; design backup `bulkreg_backup_<run>.nsf` next to `bulkreg.nsf`. If the result says **Not updated**, nothing was changed: run again and type `UPDATE` |
 | U6a | If it lists **old agents not in the kit** (for example `BulkReg\07 - Create Mail Files` from 4.1): answer **Yes** to remove them (they stay in the backup), or **No** to keep them. | Actions menu shows only the kit's agents |
 | U7 | In the same run, the **bulkreg.ini** question: read the keys it will add, answer **Yes**. | *N key(s) added, all your values unchanged* |
-| U8 | Close and reopen `bulkreg.nsf`. `bulkreg.cmd Versions`. Audit database view *1. Runs*: the run `16-Update LIVE-PRODUCTION` is `FINISHED`. | Every line PASS |
+| U8 | Close and reopen `bulkreg.nsf`. Open the **Actions** menu: five submenus **BulkReg 1. Setup … BulkReg 5. Maintenance**, every agent visible. Run `bulkreg.cmd Versions`. Audit database view *1. Runs*: the run `16-Update LIVE-PRODUCTION` is `FINISHED`. | Five submenus; every line PASS |
+| U8a | Run **BulkReg 1. Setup > 06 - Install Welcome Page** once: the welcome page is stored in the database and shows the new menu names only after this. Delete design backups you no longer need (keep the one from **before** the release until the pilot passed). | Welcome page shows the submenus |
 | U9 | Pilot the release before production use: one test batch (R0), and what the release notes ask for (README section 6, "What is new"). For 4.7.0: Runbook 1, D6 with `RecoverMaxCreates=10`, and W3 P1–P6 before any live run of agent 15. | Pilot OK |
 
 **If it fails**
@@ -164,6 +165,11 @@ These two elements are the **only** code you ever paste, and they are also the D
 | `TEST IMPORT FAILED` / `TEST CHECK FAILED` | An element does not import or compile on the scratch copy | Nothing was changed. Open the named `*_log.xml` in the run folder; send it with the report. The scratch copy `bulkreg_updtest_<run>.nsf` is kept for diagnosis: delete it afterwards |
 | `audit database ... cannot be used` | `LogServer` / `LogDb` wrong, server down, or access below Author | Nothing was changed. U4 |
 | `UPDATE FAILED part-way` / `UPDATE INCOMPLETE` | The real import stopped after the scratch test passed | `bulkreg.nsf` may be partly updated. Designer > File > Application > **Replace Design** from `bulkreg_backup_<run>.nsf` (a design copy, **never rename it** to `bulkreg.nsf`), then escalate |
+| `Not updated: you cancelled ...` / `Not updated: you typed '...' instead of UPDATE` | The confirmation was cancelled or another word typed | Nothing was changed (the scratch test was OK). Run again, choose 2, type `UPDATE` |
+| `WARNING: lib ... exists in bulkreg.nsf but holds no code` | The element is empty (for example never saved after a compile error) | Normal: it is refilled from a sibling's DXL. Nothing to do |
+| `moved agent '01 - ...' -> 'BulkReg 2. Register users\01 - ...'` | An agent got its kit name in its category submenu; the old one was removed | Normal. U8, U8a |
+| `ini update failed while <step>: ...` | A file in the named step was not found or not readable | `bulkreg.nsf` is updated; the ini is unchanged (or restored, the message says so). Check the named file, then run the agent with **3. bulkreg.ini only**, or `bulkreg.cmd IniUpgrade -Yes` |
+| `No DXL template for ...` (REJECTED_*.xml in the run folder) | No usable template was found | Nothing was changed. Send the report and the first 40 lines of one REJECTED file |
 | `READ-BACK CHECK FAILED` (ini) | The new ini did not read back as expected | Your original `bulkreg.ini` was restored automatically. Use `bulkreg.cmd IniUpgrade` instead and report it |
 | `not a BulkReg tool database` / `backup or scratch copy` | Wrong file chosen as target (it has other code but no `BulkRegCommon`) | Choose the real `bulkreg.nsf`, or a new **empty** one for a first install |
 | `No template for the new ...` | The jump database lacks its own library or agent, or they were renamed | Repeat U0.2–U0.4 with the exact names |

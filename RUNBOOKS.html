@@ -128,8 +128,8 @@ footer{color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);padd
 <h2 id="runbook-1">RUNBOOK 1: Check, reconcile and repair (in sequence)</h2>
 <p>Applies to BulkReg <strong>4.7.0</strong>. Environment: one mail cluster of 4 RHEL servers (DC1, DC2 = home servers; DR1, DR2 = replicas), agents run from the Windows Domino Administrator client.</p>
 <p>Use this runbook when something is wrong or unknown: after a failed or stopped run, after a merge of machines, before an audit, or when the weekly check (Runbook 2, W1) shows gaps. For normal daily registration use <strong><code>RUNBOOK-2-daily-operations.md</code></strong>.</p>
-<div class="call"><b class="l">Note</b><div>
-<p><strong>Not yet run against production.</strong> Agents 12, 13, 14 and the 4.7.0 changes to 08/13 have not been compiled or piloted. The report script was tested on synthetic data only. Pilot every live step on 2–3 test users first.</p>
+<div class="call warn"><b class="l">Read first</b><div>
+<p><strong>Status (2026-11-30):</strong> all 4.7.0 code (including agents 12–15 and the 08/13 changes) compiles on Domino; it has <strong>not yet run in production</strong>. The cluster report script was tested on synthetic data only. Pilot every live step on 2–3 test users first.</p>
 </div></div>
 <p><strong>Golden rules</strong></p>
 <ol>
@@ -962,8 +962,8 @@ footer{color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);padd
 <h2 id="runbook-2">RUNBOOK 2: Daily operations</h2>
 <p>Applies to BulkReg <strong>4.7.0</strong>. Environment: one mail cluster of 4 RHEL servers (DC1, DC2 = home servers; DR1, DR2 = replicas), agents run from bulkreg.nsf &gt; <strong>Actions &gt; BulkReg 1. … 5.</strong> (five category submenus) in the Windows Domino Administrator client.</p>
 <p>Use this runbook every working day to register new DirSync users and keep the system healthy. If a check below fails, or users are missing, duplicated or half-registered, switch to <strong><code>RUNBOOK-1-check-reconcile-repair.md</code></strong>.</p>
-<div class="call"><b class="l">Note</b><div>
-<p><strong>Not yet run against production.</strong> Do the 2-user pilot (first time only, step R0) before the first real batch.</p>
+<div class="call warn"><b class="l">Read first</b><div>
+<p><strong>Status (2026-11-30):</strong> the 4.7.0 code is installed and compiles on Domino (jump database, section U). The agents have not yet run in production: do the 2-user pilot (first time only, step R0) before the first real batch.</p>
 </div></div>
 <p><strong>Golden rules</strong></p>
 <ol>
@@ -1392,8 +1392,13 @@ footer{color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);padd
 </tr>
 <tr>
 <td>U8</td>
-<td>Close and reopen <code>bulkreg.nsf</code>. <code>bulkreg.cmd Versions</code>. Audit database view <em>1. Runs</em>: the run <code>16-Update LIVE-PRODUCTION</code> is <code>FINISHED</code>.</td>
-<td>Every line PASS</td>
+<td>Close and reopen <code>bulkreg.nsf</code>. Open the <strong>Actions</strong> menu: five submenus <strong>BulkReg 1. Setup … BulkReg 5. Maintenance</strong>, every agent visible. Run <code>bulkreg.cmd Versions</code>. Audit database view <em>1. Runs</em>: the run <code>16-Update LIVE-PRODUCTION</code> is <code>FINISHED</code>.</td>
+<td>Five submenus; every line PASS</td>
+</tr>
+<tr>
+<td>U8a</td>
+<td>Run <strong>BulkReg 1. Setup &gt; 06 - Install Welcome Page</strong> once: the welcome page is stored in the database and shows the new menu names only after this. Delete design backups you no longer need (keep the one from <strong>before</strong> the release until the pilot passed).</td>
+<td>Welcome page shows the submenus</td>
 </tr>
 <tr>
 <td>U9</td>
@@ -1426,6 +1431,31 @@ footer{color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);padd
 <td><code>UPDATE FAILED part-way</code> / <code>UPDATE INCOMPLETE</code></td>
 <td>The real import stopped after the scratch test passed</td>
 <td><code>bulkreg.nsf</code> may be partly updated. Designer &gt; File &gt; Application &gt; <strong>Replace Design</strong> from <code>bulkreg_backup_&lt;run&gt;.nsf</code> (a design copy, <strong>never rename it</strong> to <code>bulkreg.nsf</code>), then escalate</td>
+</tr>
+<tr>
+<td><code>Not updated: you cancelled ...</code> / <code>Not updated: you typed '...' instead of UPDATE</code></td>
+<td>The confirmation was cancelled or another word typed</td>
+<td>Nothing was changed (the scratch test was OK). Run again, choose 2, type <code>UPDATE</code></td>
+</tr>
+<tr>
+<td><code>WARNING: lib ... exists in bulkreg.nsf but holds no code</code></td>
+<td>The element is empty (for example never saved after a compile error)</td>
+<td>Normal: it is refilled from a sibling's DXL. Nothing to do</td>
+</tr>
+<tr>
+<td><code>moved agent '01 - ...' -&gt; 'BulkReg 2. Register users\01 - ...'</code></td>
+<td>An agent got its kit name in its category submenu; the old one was removed</td>
+<td>Normal. U8, U8a</td>
+</tr>
+<tr>
+<td><code>ini update failed while &lt;step&gt;: ...</code></td>
+<td>A file in the named step was not found or not readable</td>
+<td><code>bulkreg.nsf</code> is updated; the ini is unchanged (or restored, the message says so). Check the named file, then run the agent with <strong>3. bulkreg.ini only</strong>, or <code>bulkreg.cmd IniUpgrade -Yes</code></td>
+</tr>
+<tr>
+<td><code>No DXL template for ...</code> (REJECTED_*.xml in the run folder)</td>
+<td>No usable template was found</td>
+<td>Nothing was changed. Send the report and the first 40 lines of one REJECTED file</td>
 </tr>
 <tr>
 <td><code>READ-BACK CHECK FAILED</code> (ini)</td>

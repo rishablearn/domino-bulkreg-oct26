@@ -11,7 +11,7 @@ Run from the **HCL Domino Administrator client on Windows** · Domino 14.x · ma
 
 Older guides, deployment notes, the release history and retired scripts are in `archive/` (see `archive/README.md`). They are kept for reference only.
 
-> **Not yet compiled or run against Domino.** The code is written against the HCL 14.5 documentation. Do the pilot (Setup, step 9) before any production batch.
+> **Status (2026-11-30):** the jump database has updated a real `bulkreg.nsf` from 4.6.0 to 4.7.0 on Domino (CHECK, UPDATE, ini merge, agents moved into the five submenus). That import **compiles** every library and agent of the kit, so the 4.7.0 code compiles on Domino. The agents themselves have **not yet run in production**: do the pilot (Setup, step 10) before any production batch, and Runbook 2 W3 P1–P6 before any live run of agent 15.
 
 ---
 
@@ -221,7 +221,7 @@ The jump database only changes when `lotusscript\jump\` changes (then repeat ste
 | 2 | Jump database > Actions > **BulkReg Update\Update from kit** > **1. CHECK**. Give the kit folder, your live `bulkreg.ini`, `bulkreg.nsf` and an output folder (remembered next time). | *CHECK OK*: every element imports and compiles on a **scratch copy**; nothing changed. The message also shows whether the audit database is usable |
 | 3 | Run it again > **2. UPDATE**. After the scratch test the agent shows a short confirmation (how many elements are replaced, which are new); type `UPDATE` (any case) in its field and click **OK**. Cancel, or any other word, changes nothing and says so. | Design backup `bulkreg_backup_<run>.nsf`, all libraries and agents imported, compiled, signed and verified |
 | 4 | In the same run, answer **Yes** to the bulkreg.ini question. | Missing keys added with their comments; your values unchanged (backup `bulkreg.ini.bak.<run>`, read-back check) |
-| 5 | `bulkreg.cmd Versions`. Close and reopen `bulkreg.nsf`. | Every line PASS |
+| 5 | Close and reopen `bulkreg.nsf`: the **Actions** menu shows the five submenus *BulkReg 1. Setup … 5. Maintenance*. `bulkreg.cmd Versions`. Run *BulkReg 1. Setup > 06 - Install Welcome Page* once (the welcome page shows the new menu names only after this). | Every line PASS |
 | 6 | Pilot the release: Runbook 1, D6 with `RecoverMaxCreates=10`; agent 15: Runbook 2, W3, P1–P6. | — |
 
 **How it stays safe:** the kit's DXL is built from each element's **own** DXL exported from `bulkreg.nsf` (only the code is replaced: agent trigger and target stay as they are; a new element copies a sibling; on a first install into an empty `bulkreg.nsf`, the jump database's own library and agent are the templates). Nothing is ever pasted into `bulkreg.nsf`. Everything is first imported into a **scratch copy**: any import or compile error stops the run before `bulkreg.nsf` is touched. A design backup comes next, then the real import (libraries first, in dependency order), signing with your ID and a check that every element exists. DXL files, importer logs and a report stay in `C:\BulkReg\update\<run>\`. Only `lotusscript\*.lss` is imported (never `archive\` or `jump\`), and only into a database that contains `BulkRegCommon` or is completely empty (first install, which you confirm).
@@ -239,9 +239,9 @@ The jump database only changes when `lotusscript\jump\` changes (then repeat ste
 
 **bulkreg.ini is never rebuilt:** only keys that your file lacks are inserted, each after the key that precedes it in the kit template, with the template's comment. Every existing line stays as it is. The same logic as `bulkreg.cmd IniUpgrade -Yes`; *3. bulkreg.ini only* runs just this step.
 
-**If something goes wrong:** a failed CHECK leaves the scratch copy for diagnosis and changes nothing. A failed UPDATE names the element; the design before the run is in `bulkreg_backup_<run>.nsf` (Designer: *Replace Design* from it, or rename it to `bulkreg.nsf`). Manual paste in Designer still works as before.
+**If something goes wrong:** every message is explained in `RUNBOOKS.html`, Runbook 2, section U, "If it fails". A failed CHECK leaves the scratch copy for diagnosis and changes nothing. A failed UPDATE names the element; the design before the run is in `bulkreg_backup_<run>.nsf` (Designer: *Replace Design* from it, or rename it to `bulkreg.nsf`). Manual paste in Designer still works as before.
 
-> **Not yet run against Domino.** HCL documents the importer options used (`CompileLotusScript`, `DesignImportOption=6`, `NotesDatabase.Sign`) but not the DXL layout of LotusScript; that is why the element's own DXL is the template and the scratch import comes first. Do the first CHECK on a copy of `bulkreg.nsf` if you want to be extra careful.
+> **Verified on Domino (2026-11-30):** CHECK and UPDATE of an existing, hand-built `bulkreg.nsf` (4.6.0 → 4.7.0): an empty library refilled, 2 libraries and 2 agents created, 15 agents moved into the category submenus, all 20 elements compiled, signed and verified; 17 missing ini keys added; every run recorded in the audit database on the server. HCL documents the importer options used (`CompileLotusScript`, `DesignImportOption=6`, `NotesDatabase.Sign`) but not the DXL layout of LotusScript, so the scratch test always comes first. Still to verify on your side: the first install into an **empty** `bulkreg.nsf` (section 4, step 8) has not been run yet.
 
 **What is new in 4.7.0:**
 - **Agents 08 and 13 never create a mail file that another cluster member still holds**, and never create one while a member does not answer (`HOME_MISSING_COPY_ELSEWHERE`, `MEMBER_UNREACHABLE`). Before, a lost home copy could be replaced by an unrelated empty database.
