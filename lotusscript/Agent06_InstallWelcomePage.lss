@@ -1,5 +1,5 @@
 '=====================================================================
-' Agent name : BulkReg\06 - Install Welcome Page
+' Agent name : BulkReg 1. Setup\06 - Install Welcome Page
 ' Version    : 4.7.0  (BulkReg release; libraries BulkRegCommon + BulkRegAgents 4.7.0)
 ' Code       : ALL logic is in the script library BulkRegAgents (BR_RunInstallWelcome).
 '              This agent only calls it, so it never changes between releases.
@@ -8,7 +8,8 @@
 '              WHOLE file, Ctrl+S. Designer puts each part in its place automatically.
 ' Designer   : Shared agent, LotusScript
 '              Runtime: On event > Action menu selection, Target: None
-'              (backslash in the name = Actions > BulkReg submenu; do NOT use '|')
+'              (the backslash puts the agent in an Actions-menu submenu: one submenu per category, max 5 agents each,
+'              so every agent stays visible; do NOT use '|')
 '
 ' What it does (details: BulkRegAgents > BR_RunInstallWelcome):
 '   Creates or replaces the "About This Database" document of bulkreg.nsf (branded

@@ -1,6 +1,6 @@
 '=====================================================================
 ' Script Library : BulkRegDelete           Version 4.7.0  (not compiled, not run against Domino)
-' Purpose        : Agent  BulkReg\14 - Delete Users  ->  BR_RunDeleteUsers
+' Purpose        : Agent  BulkReg 4. Remove users\14 - Delete Users  ->  BR_RunDeleteUsers
 '                  Wipes FAILED (unregistered) Person documents that YOU list in a CSV, through AdminP DeleteUser,
 '                  including their mail file (all replicas) when it is safe to do so. Registered users are NEVER deleted.
 ' Uses           : BulkRegAgents (and through it BulkRegCommon). Nothing in those libraries is changed by this one.

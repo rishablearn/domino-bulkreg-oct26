@@ -2026,7 +2026,7 @@ End Function
 '     DocType "Run"    one per agent run: start, end, status, summary
 '     DocType "Entry"  one per log line (INFO / WARN / ERROR ...)
 '     DocType "Audit"  one per user per action, with every audit column
-'   The categorized views are created by  Actions > BulkReg > 00 - Set Up Log Database.
+'   The categorized views are created by  Actions > BulkReg 1. Setup > 00 - Set Up Log Database.
 '   Operators need Author + Create documents; the Run document carries an
 '   Authors field so the operator can close it, all other documents cannot be
 '   changed by Authors afterwards.

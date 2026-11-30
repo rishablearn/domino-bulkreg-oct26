@@ -2,16 +2,16 @@
 ' Script Library : BulkRegAgents            Version 4.7.0  (F1: BR_RepairOne, BR_ReplicaServersDown; not compiled, not run against Domino)
 ' Purpose        : The code of the BulkReg agents (00 - 11). Each agent in bulkreg.nsf
 '                  only calls one Sub of this library:
-'                    BulkReg\00 - Set Up Log Database            -> BR_RunSetupLog
-'                    BulkReg\01 - Preflight Check                -> BR_RunPreflight
-'                    BulkReg\02 - Build Batch                    -> BR_RunBuildBatch
-'                    BulkReg\03 - Register Batch                 -> BR_RunRegisterBatch
-'                    BulkReg\04 - Verify Registration and Vault  -> BR_RunVerify
-'                    BulkReg\05 - Export to Registration Text File -> BR_RunExport
-'                    BulkReg\06 - Install Welcome Page           -> BR_RunInstallWelcome (one time, design)
-'                    BulkReg\08 - Repair Missing Mail Files      -> BR_RunRepairMail (replaces 07 - Create Mail Files)
-'                    BulkReg\09 - Reconcile                      -> BR_RunReconcile (CSV reports, read-only)
-'                    BulkReg\10 - Audit Log Maintenance          -> BR_RunAuditMaint (archive + purge, DryRun aware)
+'                    BulkReg 1. Setup\00 - Set Up Log Database            -> BR_RunSetupLog
+'                    BulkReg 2. Register users\01 - Preflight Check                -> BR_RunPreflight
+'                    BulkReg 2. Register users\02 - Build Batch                    -> BR_RunBuildBatch
+'                    BulkReg 2. Register users\03 - Register Batch                 -> BR_RunRegisterBatch
+'                    BulkReg 2. Register users\04 - Verify Registration and Vault  -> BR_RunVerify
+'                    BulkReg 5. Maintenance\05 - Export to Registration Text File -> BR_RunExport
+'                    BulkReg 1. Setup\06 - Install Welcome Page           -> BR_RunInstallWelcome (one time, design)
+'                    BulkReg 2. Register users\08 - Repair Missing Mail Files      -> BR_RunRepairMail (replaces 07 - Create Mail Files)
+'                    BulkReg 3. Check and repair\09 - Reconcile                      -> BR_RunReconcile (CSV reports, read-only)
+'                    BulkReg 5. Maintenance\10 - Audit Log Maintenance          -> BR_RunAuditMaint (archive + purge, DryRun aware)
 '                  So a new release only replaces the two libraries; the agents
 '                  never have to be pasted again.
 ' Uses           : BulkRegCommon (create and save that library FIRST)
@@ -49,7 +49,7 @@ Dim gVUnreg As Long, gVInV As Long, gVNotV As Long, gVErr As Long, gVGone As Lon
 ' --- part 3: Subs and Functions (Designer gives each its own entry) ---
 '#####################################################################
 '=====================================================================
-' BR_RunPreflight  -  runs agent BulkReg\01 - Preflight Check
+' BR_RunPreflight  -  runs agent BulkReg 2. Register users\01 - Preflight Check
 '   The agent itself only contains:  Call BR_RunPreflight()
 '
 ' Checks environment + every DirSync candidate and writes
@@ -196,7 +196,7 @@ Sub BR_RunPreflight()
 	' structured views of the log database (created by 00 - Set Up Log Database)
 	If Not (gLogDb Is Nothing) Then
 		If gLogDb.GetView("BulkReg\1. Runs - by date") Is Nothing Then
-			BR_Log LVL_WARN, "The log database has no BulkReg views yet - ask its owner to run Actions > BulkReg > 00 - Set Up Log Database (guide B15)"
+			BR_Log LVL_WARN, "The log database has no BulkReg views yet - ask its owner to run Actions > BulkReg 1. Setup > 00 - Set Up Log Database (guide B15)"
 			envWarn = envWarn + 1
 		Else
 			BR_Log LVL_INFO, "PASS  Log database views present"
@@ -454,7 +454,7 @@ Function BR_IIf(c As Boolean, a As Variant, b As Variant) As Variant
 End Function
 
 '=====================================================================
-' BR_RunBuildBatch  -  runs agent BulkReg\02 - Build Batch
+' BR_RunBuildBatch  -  runs agent BulkReg 2. Register users\02 - Build Batch
 '   The agent itself only contains:  Call BR_RunBuildBatch()
 '
 ' Selects ALL unregistered DirSync users and splits them into batch files of
@@ -709,7 +709,7 @@ NextBuildDoc:
 	End ForAll
 	Call BR_AppendLine(sumFile, "")
 	Call BR_AppendLine(sumFile, "Next: review each " & baseID & "-NN.csv (Include / HomeServer / MailFile / ClusterReplicas / Policy),")
-	Call BR_AppendLine(sumFile, "      then run Actions > BulkReg > 03 - Register Batch once per batch file, starting with -01.")
+	Call BR_AppendLine(sumFile, "      then run Actions > BulkReg 2. Register users > 03 - Register Batch once per batch file, starting with -01.")
 
 	BR_Close "batches=" & batchNo & " (" & baseID & "-01.." & Format$(batchNo, "00") & ") rows=" & nRows & " include=" & nInc & " error=" & nErr & " left=" & nLeft & " skipped_no_inet=" & BR_IIfStr(skipNoInet, CStr(nNoInet), "0")
 	BR_Msg batchNo & " batch file(s) created: " & baseID & "-01 .. -" & Format$(batchNo, "00") & Chr$(10) & Chr$(10) & _
@@ -717,7 +717,7 @@ NextBuildDoc:
 	BR_IIfStr(skipNoInet, "Skipped - no InternetAddress: " & nNoInet & BR_IIfStr(nNoInet > 0, "  (list: " & skipFile & ")", ""), "Without InternetAddress (WARN, included): " & nNoInet) & Chr$(10) & _
 	"Not selected - in open batch: " & nInOpen & ", other server: " & nOtherSrv & ", left for the next run: " & nLeft & Chr$(10) & Chr$(10) & _
 	"Review:  " & bdir & baseID & "-NN.csv" & Chr$(10) & "Summary: " & sumFile & Chr$(10) & Chr$(10) & _
-	"Nothing has been registered. Run Actions > BulkReg > 03 - Register Batch after review.", BR_IIfInt(nErr > 0, 48, 64)
+	"Nothing has been registered. Run Actions > BulkReg 2. Register users > 03 - Register Batch after review.", BR_IIfInt(nErr > 0, 48, 64)
 	Exit Sub
 ErrH:
 	BR_Log LVL_ERROR, "Build Batch aborted: " & Error$ & " (err " & Err & ", line " & Erl & ")"
@@ -731,7 +731,7 @@ Function BR_IIfInt(c As Boolean, a As Integer, b As Integer) As Integer
 End Function
 
 '=====================================================================
-' BR_RunRegisterBatch  -  runs agent BulkReg\03 - Register Batch
+' BR_RunRegisterBatch  -  runs agent BulkReg 2. Register users\03 - Register Batch
 '   The agent itself only contains:  Call BR_RunRegisterBatch()
 '
 ' Mail       : creates a Domino mail file for every user on the batch row's
@@ -796,7 +796,7 @@ Sub BR_RunRegisterBatch()
 	bfile = BR_NewestOpenBatch()
 	If bfile = "" Then
 		BR_Close "No open batch"
-		BR_Msg "There is no open batch file in " & bdir & Chr$(10) & "Run Actions > BulkReg > 02 - Build Batch first.", 48
+		BR_Msg "There is no open batch file in " & bdir & Chr$(10) & "Run Actions > BulkReg 2. Register users > 02 - Build Batch first.", 48
 		Exit Sub
 	End If
 	ans = ws.Prompt(PROMPT_OKCANCELEDIT, "BulkReg - Register batch (" & gMode & ")", "Batch file to register (reviewed):", bfile)
@@ -998,7 +998,7 @@ Sub BR_RunRegisterBatch()
 	BR_Close summary
 	BR_Msg summary & Chr$(10) & Chr$(10) & "Results: " & gResultsFile & Chr$(10) & "Log: " & gDebugFile & _
 	BR_IIfS(gPwFile <> "", Chr$(10) & "Passwords (restricted): " & gPwFile, "") & Chr$(10) & Chr$(10) & _
-	BR_IIfS(gMode = "LIVE", BR_IIfStr(Dir$(flagFile) <> "", "Run STOPPED before the end - batch " & gBatchID & " is still OPEN. Fix the cause (see the log), delete STOP.txt if you used it, then run 03 - Register Batch again: it resumes with the users not registered yet. (11 - Batch Manager shows what is registered; a hung client: close it first.)" & Chr$(10), "Batch is now DONE. ") & BR_IIfStr(BR_MailDeferred(), "MAIL FILES ARE NOT CREATED YET (MailFileDeferred=1): run Actions > BulkReg > 08 - Repair Missing Mail Files now.", "Cluster replicas are created by AdminP over the next minutes/hours.") & Chr$(10) & "Run Actions > BulkReg > 04 - Verify Registration and Vault next (and again later until all replicas are OK).", "Dry run only - the batch is still OPEN. Set DryRun=0 to register it."), _
+	BR_IIfS(gMode = "LIVE", BR_IIfStr(Dir$(flagFile) <> "", "Run STOPPED before the end - batch " & gBatchID & " is still OPEN. Fix the cause (see the log), delete STOP.txt if you used it, then run 03 - Register Batch again: it resumes with the users not registered yet. (11 - Batch Manager shows what is registered; a hung client: close it first.)" & Chr$(10), "Batch is now DONE. ") & BR_IIfStr(BR_MailDeferred(), "MAIL FILES ARE NOT CREATED YET (MailFileDeferred=1): run Actions > BulkReg 2. Register users > 08 - Repair Missing Mail Files now.", "Cluster replicas are created by AdminP over the next minutes/hours.") & Chr$(10) & "Run Actions > BulkReg 2. Register users > 04 - Verify Registration and Vault next (and again later until all replicas are OK).", "Dry run only - the batch is still OPEN. Set DryRun=0 to register it."), _
 	CInt(BR_IIfS(nFail > 0, 48, 64))
 	Exit Sub
 ErrH:
@@ -1466,7 +1466,7 @@ Function BR_IIfS(c As Boolean, a As Variant, b As Variant) As Variant
 End Function
 
 '=====================================================================
-' BR_RunVerify  -  runs agent BulkReg\04 - Verify Registration and Vault
+' BR_RunVerify  -  runs agent BulkReg 2. Register users\04 - Verify Registration and Vault
 '   The agent itself only contains:  Call BR_RunVerify()
 '
 ' Scope (asked at start):
@@ -1671,7 +1671,7 @@ Function BR_LatestBatch() As String
 End Function
 
 '=====================================================================
-' BR_RunRepairMail  -  runs agent BulkReg\08 - Repair Missing Mail Files
+' BR_RunRepairMail  -  runs agent BulkReg 2. Register users\08 - Repair Missing Mail Files
 '   The agent itself only contains:  Call BR_RunRepairMail()
 '   (replaces BulkReg\07 - Create Mail Files, which is retired in 4.2.0)
 '
@@ -2193,7 +2193,7 @@ Function BR_SafeName(s As String) As String
 End Function
 
 '=====================================================================
-' BR_RunReconcile  -  runs agent BulkReg\09 - Reconcile
+' BR_RunReconcile  -  runs agent BulkReg 3. Check and repair\09 - Reconcile
 '   The agent itself only contains:  Call BR_RunReconcile()
 '   READ-ONLY: changes nothing in Domino, only writes CSV files.
 '
@@ -3194,7 +3194,7 @@ Function BR_ReconMatch(doc As NotesDocument, xlKeys List As String) As Boolean
 End Function
 
 '=====================================================================
-' BR_RunAuditMaint  -  runs agent BulkReg\10 - Audit Log Maintenance
+' BR_RunAuditMaint  -  runs agent BulkReg 5. Maintenance\10 - Audit Log Maintenance
 '   The agent itself only contains:  Call BR_RunAuditMaint()
 '
 ' The audit trail grows with every run. 4.2.0 slows the growth at the source (LogDbLevel, LogDbAudit in
@@ -3411,7 +3411,7 @@ ErrH:
 End Sub
 
 '=====================================================================
-' BR_RunExport  -  runs agent BulkReg\05 - Export to Registration Text File
+' BR_RunExport  -  runs agent BulkReg 5. Maintenance\05 - Export to Registration Text File
 '   The agent itself only contains:  Call BR_RunExport()
 '              (READ-ONLY on names.nsf)
 '
@@ -3513,7 +3513,7 @@ ErrH:
 	Exit Sub
 End Sub
 '=====================================================================
-' BR_RunSetupLog  -  runs agent BulkReg\00 - Set Up Log Database
+' BR_RunSetupLog  -  runs agent BulkReg 1. Setup\00 - Set Up Log Database
 '   The agent itself only contains:  Call BR_RunSetupLog()
 '
 ' Creates (or re-creates) in the central log database (LogServer!!LogDb):
@@ -3538,7 +3538,7 @@ Sub BR_RunSetupLog()
 		BR_Close "No Designer access to the log database"
 		BR_Msg "Setting up the views needs Designer or Manager access to the log database" & Chr$(10) & _
 		logName & Chr$(10) & Chr$(10) & _
-		"Ask the database owner (guide B15) to run Actions > BulkReg > 00 - Set Up Log Database.", 48
+		"Ask the database owner (guide B15) to run Actions > BulkReg 1. Setup > 00 - Set Up Log Database.", 48
 		Exit Sub
 	End If
 	Set ws = New NotesUIWorkspace
@@ -3675,7 +3675,7 @@ Function BR_IIfInt2(c As Boolean, a As Integer, b As Integer) As Integer
 End Function
 
 '=====================================================================
-' BR_RunInstallWelcome  -  runs agent BulkReg\06 - Install Welcome Page
+' BR_RunInstallWelcome  -  runs agent BulkReg 1. Setup\06 - Install Welcome Page
 '   The agent itself only contains:  Call BR_RunInstallWelcome()
 '
 ' Creates (or replaces) the "About This Database" document of the CURRENT
@@ -3866,11 +3866,11 @@ End Function
 ' ---- welcome screen of bulkreg.nsf
 Function BR_WelcomeRich() As String
 	Dim h As String, a As String, dot As String, rw As String
-	a = "Actions > BulkReg > "
+	a = "Actions > BulkReg "                          ' + category submenu, see below (4.7.0: five submenus)
 	dot = " " & Uchr$(183) & " "
 	h = BR_RtHero("HCL SOFTWARE" & dot & "DOMINO", "BulkReg", _
 	"Bulk registration of DirSync users with Notes ID, mail file and ID Vault", _
-	"Release " & BR_VERSION & dot & "Run from the HCL Domino Administrator client" & dot & "All agents: Actions > BulkReg")
+	"Release " & BR_VERSION & dot & "Run from the HCL Domino Administrator client" & dot & "All agents: Actions > BulkReg 1. Setup ... BulkReg 5. Maintenance")
 
 	h = h & BR_RtH("What this tool does")
 	h = h & BR_RtP("DirSync creates Person documents for Active Directory users, but those users have no Notes ID and no mail file. " & _
@@ -3886,32 +3886,32 @@ Function BR_WelcomeRich() As String
 	h = h & BR_RtBox("#F7F7FC", "Before the first batch (one time)", "#17707F",  _
 	"bulkreg.ini and server_mapping.csv are filled in: no <placeholder> left, DryRun=1." & "~" & _
 	"The numbered mail folders (mail1, mail2 ...) exist on every home server and mail cluster member." & "~" & _
-	"The log database bulkreg_log.nsf exists and its owner has run " & a & "00 - Set Up Log Database once." & "~" & _
+	"The log database bulkreg_log.nsf exists and its owner has run " & a & "1. Setup > 00 - Set Up Log Database once." & "~" & _
 	"MailFileDeferred=1 only: MailTemplate (e.g. mail145.ntf) is set and the template exists on every home server." & "~" & _
 	"Start with a pilot batch of 2 users (BatchSize=2) and go through all steps below before the real batches.")
 
 	h = h & BR_RtH("Procedure for every batch")
 	h = h & BR_RtP("Always in this order. Repeat from step 1 or 2 for the next batch.", "10pt", "normal", "#14142B")
 	h = h & BR_RtGap()
-	rw = BR_RtStep("1", "Preflight Check", a & "01 - Preflight Check", _
+	rw = BR_RtStep("1", "Preflight Check", a & "2. Register users > 01 - Preflight Check", _
 	"Checks the environment, the configuration and every candidate user. It changes nothing in Domino. Fix every ERROR, then create the mail folders listed in _mailfolders.txt in the run folder under C:\BulkReg\audit.", _
 	"0 environment errors; the batch plan (_batchplan.txt) looks right.")
-	rw = rw & BR_RtStep("2", "Build the batches", a & "02 - Build Batch", _
+	rw = rw & BR_RtStep("2", "Build the batches", a & "2. Register users > 02 - Build Batch", _
 	"Writes BATCH-<run>-01.csv, -02.csv ... (1000 users each) and _summary.txt to C:\BulkReg\batches. Nothing is registered.", _
 	"The batch files and the summary exist.")
 	rw = rw & BR_RtStep("3", "Review the batch file", "Excel, save as CSV UTF-8", _
 	"Open BATCH-<id>.csv. Set Include=N for users to skip and check HomeServer, MailFile and NotesName. Do not change the objectGUID.", _
 	"The file is reviewed and saved.")
-	rw = rw & BR_RtStep("4", "Dry run", "DryRun=1   " & a & "03 - Register Batch", _
+	rw = rw & BR_RtStep("4", "Dry run", "DryRun=1   " & a & "2. Register users > 03 - Register Batch", _
 	"Simulates the registration of every approved row. Nobody is registered, the batch stays open and can be dry-run again.", _
 	"Every row is WOULD_REGISTER in BATCH-<id>_dryrun_<run>.csv.")
-	rw = rw & BR_RtStep("5", "Register for real", "DryRun=0   " & a & "03 - Register Batch", _
+	rw = rw & BR_RtStep("5", "Register for real", "DryRun=0   " & a & "2. Register users > 03 - Register Batch", _
 	"Set DryRun=0 in bulkreg.ini, run 03 on the same batch and type the batch ID to confirm. Each batch can be registered live only once.", _
 	"BATCH-<id>_results.csv is written and the batch is DONE. Set DryRun=1 again.")
-	rw = rw & BR_RtStep("6", "Create / repair mail files", "MailFileDeferred=1   " & a & "08 - Repair Missing Mail Files", _
+	rw = rw & BR_RtStep("6", "Create / repair mail files", "MailFileDeferred=1   " & a & "2. Register users > 08 - Repair Missing Mail Files", _
 	"Skip this step when MailFileDeferred=0. With 1 the users were registered without a mail file: enter a batch file, a server or leave empty for all, and run 08 right after the live run (it also repairs missing or incomplete mail files of users registered earlier). It creates the missing files from MailTemplate, sets title and ACL and requests the cluster replicas. Existing mail files are never touched. DryRun=1 only reports. Until it has run, mail for the new users cannot be delivered.", _
 	"MAIL_CREATED for every user in BATCH-<id>_mailrepair_<mode>_<run>.csv.")
-	rw = rw & BR_RtStep("7", "Verify", a & "04 - Verify Registration and Vault", _
+	rw = rw & BR_RtStep("7", "Verify", a & "2. Register users > 04 - Verify Registration and Vault", _
 	"Choose the batch. Checks the registration, the ID Vault, the mail file and the replicas. Run it again later until all replicas exist.", _
 	"REGISTERED, IN_VAULT, MAILFILE_OK and REPLICAS_OK for every user.")
 	rw = rw & BR_RtStep("8", "Hand over and clean up", "bulkreg.cmd PurgeSecrets", _
@@ -3971,7 +3971,7 @@ Function BR_LogWelcomeRich() As String
 	"View > Expand All / Collapse All (Ctrl + / Ctrl -) opens or closes all groups." & "~" & _
 	"Newest dates and batches are at the top. A run in mode DRYRUN never changed Domino; LIVE-PRODUCTION did." & "~" & _
 	"For a user question open view 3 and expand the user. For a batch question open view 2." & "~" & _
-	"After a release that changes the views, the owner runs Actions > BulkReg > 00 - Set Up Log Database again.")
+	"After a release that changes the views, the owner runs Actions > BulkReg 1. Setup > 00 - Set Up Log Database again.")
 
 	h = h & BR_RtBox("#FFF8E6", "Handle with care", "#14142B",  _
 	"This is an audit record. Do not edit or delete documents. Operators have Author access with Create documents and no Delete; only the database owner manages the design." & "~" & _

@@ -52,25 +52,27 @@ archive/          older documents and retired scripts
 
 ---
 
-## 3. Agents (bulkreg.nsf > Actions > BulkReg)
+## 3. Agents (bulkreg.nsf > Actions menu, five BulkReg submenus)
 
-| Agent | What it does | Changes Domino? |
-|---|---|---|
-| 00 - Set Up Log Database | Creates the views of `bulkreg_log.nsf` (database owner, once) | Log DB design only |
-| 01 - Preflight Check | Checks environment, mapping and candidates; writes the mail folders to create | No |
-| 02 - Build Batch | Writes `BATCH-<id>.csv` + summary for review | No |
-| 03 - Register Batch | Registers the `Include=Y` rows of a reviewed batch (dry run first, type the batch ID) | **Yes** |
-| 04 - Verify Registration and Vault | Registration, vault, mail file, replicas for one batch | Fixes title/ACL only after a prompt |
-| 05 - Export to Registration Text File | Optional export; not part of the normal sequence | No |
-| 06 - Install Welcome Page | Welcome screen of bulkreg.nsf (once) | bulkreg.nsf only |
-| 08 - Repair Missing Mail Files | Creates missing mail files (needed daily because `MailFileDeferred=1`); type `REPAIR` | **Yes** |
-| 09 - Reconcile | Directory vs batches vs mail servers: gaps, duplicates, orphans (`RECON_<run>_*.csv`) | No |
-| 10 - Audit Log Maintenance | Exports, verifies, then purges old log documents; type `PURGE` | Log DB only |
-| 11 - Batch Manager | State of every batch; `RECOVER` / `RESUME` / `REMAINDER` / `CLOSE <id>` | Batch files only |
-| 12 - Remove Duplicates | Removes unregistered full duplicates from `_duplicates.csv`; type `REMOVE` | **Yes** |
-| 13 - Recover Users | Checks every user and repairs: mail files, cut-off files, stale batches, replicas; type `RECOVER` | **Yes** |
-| 14 - Delete Users | Deletes failed, unregistered users you list; type `DELETEUSERS` | **Yes** |
-| 15 - Deprovision AD Leavers | Registered users deleted in AD: disable (deny group), delete after a grace period, reinstate if back; type `DEPROVISION` | **Yes** |
+| Submenu (Actions) | Agent | What it does | Changes Domino? |
+|---|---|---|---|
+| BulkReg 1. Setup | 00 - Set Up Log Database | Creates the views of `bulkreg_log.nsf` (database owner, once) | Log DB design only |
+| BulkReg 1. Setup | 06 - Install Welcome Page | Welcome screen of bulkreg.nsf (once) | bulkreg.nsf only |
+| BulkReg 2. Register users | 01 - Preflight Check | Checks environment, mapping and candidates; writes the mail folders to create | No |
+| BulkReg 2. Register users | 02 - Build Batch | Writes `BATCH-<id>.csv` + summary for review | No |
+| BulkReg 2. Register users | 03 - Register Batch | Registers the `Include=Y` rows of a reviewed batch (dry run first, type the batch ID) | **Yes** |
+| BulkReg 2. Register users | 04 - Verify Registration and Vault | Registration, vault, mail file, replicas for one batch | Fixes title/ACL only after a prompt |
+| BulkReg 2. Register users | 08 - Repair Missing Mail Files | Creates missing mail files (needed daily because `MailFileDeferred=1`); type `REPAIR` | **Yes** |
+| BulkReg 3. Check and repair | 09 - Reconcile | Directory vs batches vs mail servers: gaps, duplicates, orphans (`RECON_<run>_*.csv`) | No |
+| BulkReg 3. Check and repair | 11 - Batch Manager | State of every batch; `RECOVER` / `RESUME` / `REMAINDER` / `CLOSE <id>` | Batch files only |
+| BulkReg 3. Check and repair | 12 - Remove Duplicates | Removes unregistered full duplicates from `_duplicates.csv`; type `REMOVE` | **Yes** |
+| BulkReg 3. Check and repair | 13 - Recover Users | Checks every user and repairs: mail files, cut-off files, stale batches, replicas; type `RECOVER` | **Yes** |
+| BulkReg 4. Remove users | 14 - Delete Users | Deletes failed, unregistered users you list; type `DELETEUSERS` | **Yes** |
+| BulkReg 4. Remove users | 15 - Deprovision AD Leavers | Registered users deleted in AD: disable (deny group), delete after a grace period, reinstate if back; type `DEPROVISION` | **Yes** |
+| BulkReg 5. Maintenance | 05 - Export to Registration Text File | Optional export; not part of the normal sequence | No |
+| BulkReg 5. Maintenance | 10 - Audit Log Maintenance | Exports, verifies, then purges old log documents; type `PURGE` | Log DB only |
+
+The agents are grouped in **five submenus** of the Actions menu (at most five agents each), so every agent stays visible; the jump database moves existing agents into them (section 6.2).
 
 `DryRun=1` in `bulkreg.ini` makes every agent report only. Each live run asks you to type a word. Create `STOP.txt` in the batch folder (`bulkreg.cmd Stop`) to stop any chunked run cleanly; run the agent again to resume.
 
@@ -225,7 +227,8 @@ The jump database only changes when `lotusscript\jump\` changes (then repeat ste
 **How it stays safe:** the kit's DXL is built from each element's **own** DXL exported from `bulkreg.nsf` (only the code is replaced: agent trigger and target stay as they are; a new element copies a sibling; on a first install into an empty `bulkreg.nsf`, the jump database's own library and agent are the templates). Nothing is ever pasted into `bulkreg.nsf`. Everything is first imported into a **scratch copy**: any import or compile error stops the run before `bulkreg.nsf` is touched. A design backup comes next, then the real import (libraries first, in dependency order), signing with your ID and a check that every element exists. DXL files, importer logs and a report stay in `C:\BulkReg\update\<run>\`. Only `lotusscript\*.lss` is imported (never `archive\` or `jump\`), and only into a database that contains `BulkRegCommon` or is completely empty (first install, which you confirm).
 
 **Existing bulkreg.nsf, built by hand or with an older release:** just run CHECK and UPDATE against it.
-- Elements are matched by name **ignoring case, extra blanks and any alias** (`BulkReg\01 -  Preflight Check|pf` is agent 01) and replaced **in place**, so no duplicates appear in the Actions menu. Missing libraries and agents (for example 12–15 on a 4.5 database) are created.
+- Elements are matched by name **ignoring case, extra blanks, any alias and the menu part** (`01 -  Preflight Check|pf` and `BulkReg\01 - Preflight Check` are both agent 01). Libraries are replaced in place. Missing libraries and agents (for example 12–15 on a 4.5 database) are created.
+- **Agents get the kit's names**, one Actions submenu per category (section 3). An agent whose current name differs (for example `01 - Preflight Check`) is imported under the kit name (`BulkReg 2. Register users\01 - Preflight Check`); its old note is then removed, only when the new agent exists. The confirmation says how many agents move; the old ones stay in the design backup. No duplicates remain in the Actions menu.
 - An element that exists but holds **no code** (empty, or never saved after a compile error) is replaced too, with a sibling's DXL as the template.
 - Every agent's trigger and target are set to **Action menu selection / Target None**, copied from the jump database's own agent. This also repairs agents saved with Designer's default target *All selected documents*.
 - A database that has `BulkReg\…` agents but no `BulkRegCommon` library (an older naming) is accepted after you confirm it.

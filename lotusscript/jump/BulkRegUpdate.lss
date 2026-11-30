@@ -75,7 +75,6 @@ Dim gULines() As String         ' report lines of this run (become Entry documen
 Dim gUNL As Integer
 Dim gUFirst As Boolean          ' first install into an empty bulkreg.nsf
 Dim gUListed List As Boolean    ' databases whose element names were written to the report
-Dim gUAgentLeaf As Boolean      ' bulkreg.nsf names its agents without "BulkReg\": new agents follow that
 Dim gUTrig As String, gUDocSet As String, gUTplLoaded As Boolean   ' agent settings of this database's own agent
 
 ' one element of the kit
@@ -100,7 +99,7 @@ Sub BRU_Run()
 
 	Set gUS = New NotesSession
 	Set ws = New NotesUIWorkspace
-	Set gULdb = Nothing: gUNote = "": gUNL = 0: gUFirst = False: Erase gUListed: gUAgentLeaf = False: gUTrig = "": gUDocSet = "": gUTplLoaded = False: gUMode = "": gUKitVer = "": gUReport = "": gUStart = Now
+	Set gULdb = Nothing: gUNote = "": gUNL = 0: gUFirst = False: Erase gUListed: gUTrig = "": gUDocSet = "": gUTplLoaded = False: gUMode = "": gUKitVer = "": gUReport = "": gUStart = Now
 	Set jdb = gUS.CurrentDatabase
 	gURun = Format$(Now, "yyyymmdd-hhnnss")
 	gUSep = "\"
@@ -204,8 +203,8 @@ Sub BRU_Run()
 	Else
 		Call BRU_Log("target " & tdb.FilePath & " | current version " & BRU_TargetVersion(tdb, els, n) & " -> " & kitVer)
 	End If
-	gUAgentLeaf = BRU_UsesLeafNames(tdb, els, n)
-	If gUAgentLeaf Then Call BRU_Log("the agents of " & tdb.FilePath & " are named without the 'BulkReg\' menu part (e.g. '01 - Preflight Check'): new agents are created the same way")
+	' (4.7.0) agents always get the kit's name - one Actions submenu per category; an agent whose current name differs
+	' is imported under the kit name and its old note is removed after the import (it stays in the design backup)
 
 	' ---------- build the DXL of every element ----------
 	For i = 0 To n - 1
@@ -219,7 +218,7 @@ Sub BRU_Run()
 	Set scratch = tdb.CreateCopy("", scratchPath)
 	If scratch Is Nothing Then Error 16006, "Could not create the scratch copy " & scratchPath
 	Call BRU_Log("scratch copy " & scratchPath)
-	res = BRU_ImportAll(scratch, els, n, "TEST")
+	res = BRU_ImportAndMove(scratch, els, n, "TEST")
 	If res <> "" Then
 		Call BRU_Done("TEST IMPORT FAILED - bulkreg.nsf was NOT changed." & Chr$(10) & res & Chr$(10) & Chr$(10) & _
 		"The scratch copy is kept for diagnosis: " & scratchPath & Chr$(10) & "Logs and DXL: " & gUDir, 16)
@@ -264,7 +263,7 @@ Sub BRU_Run()
 	backupPath = BRU_SiblingPath(tdb.FilePath, "bulkreg_backup_" & gURun & ".nsf")
 	If tdb.CreateCopy("", backupPath) Is Nothing Then Error 16007, "Could not create the backup copy " & backupPath & ": nothing was changed"
 	Call BRU_Log("backup copy " & backupPath)
-	res = BRU_ImportAll(tdb, els, n, "LIVE")
+	res = BRU_ImportAndMove(tdb, els, n, "LIVE")
 	If res <> "" Then
 		Call BRU_Done("UPDATE FAILED part-way: " & res & Chr$(10) & Chr$(10) & "bulkreg.nsf may be partly updated. Its design before the run is in " & backupPath & _
 		" (a DESIGN copy, no documents: Designer > File > Application > Replace Design from it; do not rename it to bulkreg.nsf). Logs: " & gUDir, 16)
@@ -407,7 +406,7 @@ End Sub
 
 ' Note ID of the element called nm in a title map: first the full name ("bulkreg\01 - preflight check"), then, only
 ' when exactly one element has it, the part after the last backslash ("01 - preflight check"). Designer can store an
-' agent's title without its Actions-menu part, so "BulkReg\01 - Preflight Check" and "01 - Preflight Check" match.
+' agent's title without its Actions-menu part, so "BulkReg 2. Register users\01 - Preflight Check" and "01 - Preflight Check" match.
 Function BRU_MapGet(m List As String, nm As String) As String
 	Dim k As String, lf As String, hit As String, c As Integer
 	k = BRU_NormTitle(nm)
@@ -449,7 +448,7 @@ Function BRU_IsBulkRegTitle(t As String) As Boolean
 End Function
 
 ' Key for matching design element names: part before any "|" alias, lower case, single blanks.
-' "BulkReg\01 -  Preflight Check|pre" and "bulkreg\01 - preflight check" are the same element.
+' "BulkReg 2. Register users\01 -  Preflight Check|pre" and "bulkreg\01 - preflight check" are the same element.
 Function BRU_NormTitle(t As String) As String
 	Dim s As String
 	s = t
@@ -778,8 +777,10 @@ Function BRU_BuildDxl(db As NotesDatabase, els() As BRUElem, n As Integer, i As 
 
 	' remove note identity (the importer matches by type and name) and, for a sibling, its name/alias/comment
 	tpl = BRU_RemoveElement(tpl, "noteinfo")
+	If isSibling Or els(i).Kind = "AGENT" Then
+		tpl = BRU_SetRootAttr(tpl, root, "name", BRU_XmlAttr(els(i).ElName))
+	End If
 	If isSibling Then
-		tpl = BRU_SetRootAttr(tpl, root, "name", BRU_XmlAttr(BRU_NewName(els(i))))
 		tpl = BRU_RemoveRootAttr(tpl, root, "alias")
 		tpl = BRU_RemoveRootAttr(tpl, root, "comment")
 		tpl = BRU_RemoveElement(tpl, "rundata")                       ' last-run data of the sibling agent
@@ -961,6 +962,77 @@ Function BRU_RemoveRootAttr(x As String, root As String, attr As String) As Stri
 	b = InStr(a + Len(attr) + 3, tg, q)
 	tg = Left$(tg, a - 1) & Mid$(tg, b + 1)
 	BRU_RemoveRootAttr = Left$(x, ps - 1) & tg & Mid$(x, pe + 1)
+End Function
+
+' Imports every element, then removes the OLD note of every agent that was imported under a new (kit) name, e.g.
+' "01 - Preflight Check" -> "BulkReg 2. Register users\01 - Preflight Check". An old note is removed only when its
+' name really differs and the new agent exists. Returns "" when all worked, else the problem.
+Function BRU_ImportAndMove(db As NotesDatabase, els() As BRUElem, n As Integer, label As String) As String
+	Dim oldId() As String, oldT() As String, i As Integer, res As String, nMoved As Integer
+	Call BRU_FindExisting(db, els, n)
+	ReDim oldId(n), oldT(n)
+	For i = 0 To n - 1
+		oldId(i) = els(i).NoteID
+		If oldId(i) <> "" Then oldT(i) = BRU_TitleOf(db, oldId(i))
+	Next
+	res = BRU_ImportAll(db, els, n, label)
+	If res <> "" Then
+		BRU_ImportAndMove = res
+		Exit Function
+	End If
+	Call BRU_FindExisting(db, els, n)
+	For i = 0 To n - 1
+		If els(i).Kind = "AGENT" And oldId(i) <> "" And els(i).NoteID <> "" And UCase$(els(i).NoteID) <> UCase$(oldId(i)) Then
+			If BRU_NormTitle(oldT(i)) = BRU_NormTitle(els(i).ElName) Then
+				Call BRU_Log("WARNING: " & label & " agent " & els(i).ElName & " exists twice under the same name: the old note " & oldId(i) & " is left; remove it in Designer")
+			ElseIf BRU_RemoveNote(db, oldId(i), oldT(i)) Then
+				nMoved = nMoved + 1
+				Call BRU_Log(label & " moved agent '" & oldT(i) & "' -> '" & els(i).ElName & "'")
+			Else
+				BRU_ImportAndMove = label & ": the agent '" & els(i).ElName & "' was imported, but its old note '" & oldT(i) & "' could not be removed (see the report). Remove it in Designer"
+				Exit Function
+			End If
+		End If
+	Next
+	If nMoved > 0 Then Call BRU_Log(label & ": " & nMoved & " agent(s) moved into the category submenus")
+	Call BRU_FindExisting(db, els, n)
+End Function
+
+' $TITLE of a design note (part before any alias), "" when it cannot be read
+Function BRU_TitleOf(db As NotesDatabase, nid As String) As String
+	On Error GoTo ErrH
+	Dim d As NotesDocument, t As String
+	Set d = db.GetDocumentByID(nid)
+	If d Is Nothing Then Exit Function
+	t = CStr(d.GetItemValue("$TITLE")(0))
+	If InStr(t, "|") > 0 Then t = StrLeft(t, "|")
+	BRU_TitleOf = Trim$(t)
+	Exit Function
+ErrH:
+	Exit Function
+End Function
+
+' Removes one agent's design note: through NotesAgent.Remove when the agent is found by its name, else the note itself
+Function BRU_RemoveNote(db As NotesDatabase, nid As String, ttl As String) As Boolean
+	On Error GoTo ErrH
+	Dim ag As NotesAgent, d As NotesDocument
+	If ttl <> "" Then Set ag = db.GetAgent(ttl)
+	If Not (ag Is Nothing) Then
+		Call ag.Remove()
+		BRU_RemoveNote = True
+		Exit Function
+	End If
+	Set d = db.GetDocumentByID(nid)
+	If d Is Nothing Then
+		BRU_RemoveNote = True                                    ' already gone
+		Exit Function
+	End If
+	BRU_RemoveNote = d.Remove(True)
+	Exit Function
+ErrH:
+	Call BRU_Log("WARNING: removing the old note " & nid & " (" & ttl & ") failed: " & Error$ & " (err " & Err & ")")
+	BRU_RemoveNote = False
+	Exit Function
 End Function
 
 ' Imports every element in order (libraries first). Returns "" when all worked, else the problem.
@@ -1507,44 +1579,15 @@ Sub BRU_RemoveDb(db As NotesDatabase, path As String)
 	Err = 0
 End Sub
 
-' Name a NEW element gets: the kit name, or for an agent in a database that names its agents without the menu part,
-' the part after the last backslash ("14 - Delete Users")
-Function BRU_NewName(e As BRUElem) As String
-	Dim i As Integer
-	BRU_NewName = e.ElName
-	If e.Kind <> "AGENT" Or Not gUAgentLeaf Then Exit Function
-	For i = Len(e.ElName) To 1 Step -1
-		If Mid$(e.ElName, i, 1) = "\" Then
-			BRU_NewName = Mid$(e.ElName, i + 1)
-			Exit Function
-		End If
-	Next
-End Function
 
-' True when most of the kit's agents that exist in db carry a title without a backslash (no Actions-menu part)
-Function BRU_UsesLeafNames(db As NotesDatabase, els() As BRUElem, n As Integer) As Boolean
-	Dim ags List As String, i As Integer, cLeaf As Integer, cFull As Integer
-	Call BRU_TitleMap(db, False, ags)
-	For i = 0 To n - 1
-		If els(i).Kind = "AGENT" And els(i).NoteID <> "" Then
-			ForAll x In ags
-				If CStr(x) = els(i).NoteID Then
-					If InStr(ListTag(x), "\") = 0 Then cLeaf = cLeaf + 1 Else cFull = cFull + 1
-					Exit ForAll
-				End If
-			End ForAll
-		End If
-	Next
-	BRU_UsesLeafNames = (cLeaf > cFull)
-End Function
 
 ' A few lines for the confirmation box: counts, the new elements by name, and how many are not in the kit
 Function BRU_PlanSummary(db As NotesDatabase, els() As BRUElem, n As Integer) As String
-	Dim i As Integer, nRep As Integer, nNew As Integer, newL As String, o As String, nO As Integer, p As Long
+	Dim i As Integer, nRep As Integer, nNew As Integer, newL As String, o As String, nO As Integer, p As Long, nMov As Integer
 	For i = 0 To n - 1
 		If els(i).NoteID = "" Then
 			nNew = nNew + 1
-			newL = newL & BR_UIIf(newL <> "", ", ", "") & BRU_NewName(els(i))
+			newL = newL & BR_UIIf(newL <> "", ", ", "") & els(i).ElName
 		Else
 			nRep = nRep + 1
 		End If
@@ -1555,7 +1598,12 @@ Function BRU_PlanSummary(db As NotesDatabase, els() As BRUElem, n As Integer) As
 		nO = nO + 1
 		p = InStr(p + 1, o, Chr$(10) & "  ")
 	Loop
-	BRU_PlanSummary = "  replace " & nRep & " existing element(s)" & Chr$(10) & _
+	For i = 0 To n - 1
+		If els(i).Kind = "AGENT" And els(i).NoteID <> "" Then
+			If BRU_NormTitle(BRU_TitleOf(db, els(i).NoteID)) <> BRU_NormTitle(els(i).ElName) Then nMov = nMov + 1
+		End If
+	Next
+	BRU_PlanSummary = "  replace " & nRep & " existing element(s)" & BR_UIIf(nMov > 0, ", " & nMov & " agent(s) of them moved into the category submenus (BulkReg 1. Setup ... 5. Maintenance)", "") & Chr$(10) & _
 	"  create " & nNew & " new: " & BR_UIIf(newL <> "", newL, "none") & Chr$(10) & _
 	BR_UIIf(nO > 0, "  " & nO & " element(s) in bulkreg.nsf are not in the kit and stay as they are (see the report)" & Chr$(10), "")
 End Function

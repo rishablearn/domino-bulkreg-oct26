@@ -1,6 +1,6 @@
 '=====================================================================
 ' Script Library : BulkRegDeprov           Version 4.7.0  (not compiled, not run against Domino)
-' Purpose        : Agent  BulkReg\15 - Deprovision AD Leavers  ->  BR_RunDeprovision
+' Purpose        : Agent  BulkReg 4. Remove users\15 - Deprovision AD Leavers  ->  BR_RunDeprovision
 '                  Finds REGISTERED users whose Active Directory account was deleted (as marked by Domino Directory
 '                  Synchronization) and takes them out of Domino in two stages, with a grace period in between:
 '                    stage 1  DISABLE   add the name to a Deny List group + mark the Person document   (reversible)

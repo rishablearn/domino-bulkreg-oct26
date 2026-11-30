@@ -960,7 +960,7 @@ footer{color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);padd
 </tbody>
 </table></div>
 <h2 id="runbook-2">RUNBOOK 2: Daily operations</h2>
-<p>Applies to BulkReg <strong>4.7.0</strong>. Environment: one mail cluster of 4 RHEL servers (DC1, DC2 = home servers; DR1, DR2 = replicas), agents run from bulkreg.nsf &gt; <strong>Actions &gt; BulkReg</strong> in the Windows Domino Administrator client.</p>
+<p>Applies to BulkReg <strong>4.7.0</strong>. Environment: one mail cluster of 4 RHEL servers (DC1, DC2 = home servers; DR1, DR2 = replicas), agents run from bulkreg.nsf &gt; <strong>Actions &gt; BulkReg 1. … 5.</strong> (five category submenus) in the Windows Domino Administrator client.</p>
 <p>Use this runbook every working day to register new DirSync users and keep the system healthy. If a check below fails, or users are missing, duplicated or half-registered, switch to <strong><code>RUNBOOK-1-check-reconcile-repair.md</code></strong>.</p>
 <div class="call"><b class="l">Note</b><div>
 <p><strong>Not yet run against production.</strong> Do the 2-user pilot (first time only, step R0) before the first real batch.</p>
@@ -1377,7 +1377,7 @@ footer{color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);padd
 </tr>
 <tr>
 <td>U6</td>
-<td>Run the agent again &gt; <strong>2. UPDATE</strong>. After the scratch test a short confirmation shows how many elements are <strong>replaced</strong> and which are <strong>new</strong> (the full list is in the report). Type <code>UPDATE</code> (any case) in the field and click <strong>OK</strong>. An existing <code>bulkreg.nsf</code> is updated in place: names are matched ignoring case, extra blanks, aliases and the <code>BulkReg\</code> menu part; new agents follow the database's naming; every agent is set to Action menu selection / Target None.</td>
+<td>Run the agent again &gt; <strong>2. UPDATE</strong>. After the scratch test a short confirmation shows how many elements are <strong>replaced</strong> and which are <strong>new</strong> (the full list is in the report). Type <code>UPDATE</code> (any case) in the field and click <strong>OK</strong>. An existing <code>bulkreg.nsf</code> is updated in place: names are matched ignoring case, extra blanks, aliases and the <code>BulkReg\</code> menu part; every agent gets the kit's name in its category submenu (BulkReg 1. Setup … 5. Maintenance; an agent with another name is moved: imported under the kit name, old note removed); every agent is set to Action menu selection / Target None.</td>
 <td><strong>UPDATE DONE</strong>; design backup <code>bulkreg_backup_&lt;run&gt;.nsf</code> next to <code>bulkreg.nsf</code>. If the result says <strong>Not updated</strong>, nothing was changed: run again and type <code>UPDATE</code></td>
 </tr>
 <tr>

@@ -1,6 +1,6 @@
 '=====================================================================
 ' Script Library : BulkRegRecover           Version 4.7.0  (F1: BRR_Classify, BRR_CreateOne; not compiled, not run against Domino)
-' Purpose        : Agent  BulkReg\13 - Recover Users  ->  BR_RunRecover
+' Purpose        : Agent  BulkReg 3. Check and repair\13 - Recover Users  ->  BR_RunRecover
 '                  ONE agent that checks every user against the Domino Directory (single source of truth) and the
 '                  mail servers, and repairs what is wrong, in this order:
 '                    1. DUPLICATES      unregistered full duplicates of a registered user are removed

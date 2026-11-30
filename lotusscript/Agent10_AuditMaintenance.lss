@@ -1,5 +1,5 @@
 '=====================================================================
-' Agent name : BulkReg\10 - Audit Log Maintenance
+' Agent name : BulkReg 5. Maintenance\10 - Audit Log Maintenance
 ' Version    : 4.7.0  (BulkReg release; libraries BulkRegCommon + BulkRegAgents 4.7.0)
 ' Code       : ALL logic is in the script library BulkRegAgents (BR_RunAuditMaint).
 '              This agent only calls it, so it never changes between releases.
@@ -9,7 +9,8 @@
 ' Designer   : Shared agent, LotusScript
 '              Runtime: On event > Action menu selection, Target: None
 '              (NOT 'All selected documents' - Designer's default - or Notes asks for a selected document)
-'              (backslash in the name = Actions > BulkReg submenu; do NOT use '|')
+'              (the backslash puts the agent in an Actions-menu submenu: one submenu per category, max 5 agents each,
+'              so every agent stays visible; do NOT use '|')
 '
 ' What it does (details: BulkRegAgents > BR_RunAuditMaint):
 '
