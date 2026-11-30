@@ -2,7 +2,8 @@
 // The version is read from the kit's VERSION file, so guide, code and config always carry the same number.
 const fsV = require("fs"), pathV = require("path");
 const KIT_VERSION = (() => {
-  for (const p of [pathV.join(__dirname, "..", "VERSION"), pathV.join(__dirname, "VERSION")]) {
+  // the kit root is 1 (old docs/ folder) or 3 (archive/docs/admin-guide-source) levels up
+  for (const p of [1, 3, 2, 0].map((n) => pathV.join(__dirname, ...Array(n).fill(".."), "VERSION"))) {
     try { return fsV.readFileSync(p, "utf8").trim(); } catch (e) { /* try next */ }
   }
   throw new Error("VERSION file not found next to the docs folder");
@@ -51,6 +52,7 @@ tbl(["Item", "Value"], [
 h3("Revision history");
 tbl(["Version", "Change"], [
   ["1.0 – 2.9", "Guide-only versions before the kit had one version number (see below from 2.0)"],
+  ["4.7.0", "**Release 4.7.0 (guide: jump database chapter B17b added; the rest of the guide still describes 4.4.0).** **Jump database `BulkReg_Update.nsf`:** one agent installs every release into bulkreg.nsf through **DXL** (test import into a scratch copy, design backup, import, compile, sign, version check) and adds new bulkreg.ini keys in place; every run is recorded in the central log database (B17b). **New agents:** 12 Remove Duplicates, 13 Recover Users, 14 Delete Users (unregistered), 15 Deprovision AD Leavers (registered users deleted in AD: disable, grace period, delete). **Audit:** rows of 12, 14 and 15 always become Audit documents. **Fix:** 08 and 13 never create a mail file that another cluster member still holds. Operations: `RUNBOOKS.html` in the kit. Not compiled or run against Domino."],
   ["4.4.0", "**Release 4.4.0.** **bulkreg.ini upgrade:** `bulkreg.cmd IniCompare` (read-only comparison of your ini with the kit template or another ini) and `bulkreg.cmd IniUpgrade [-Yes]` (adds only the missing keys with their comments; backup, read-back check, diff; your values are never changed; no administrator rights). **Duplicate users:** `DuplicateCheckMailFile`, `DuplicateCheckIDFile`, `DuplicateCheckVault` (`ERROR:DUPLICATE_MAILFILE / _IDFILE / _VAULT` in 01/02, `SKIPPED_DUPLICATE` in 03); 09 writes `RECON_<run>_duplicate_ids.csv`. Before 4.4.0, 03 only warned when the ID file already existed and wrote a second ID under another name. Re-paste both libraries. Not compiled or run against Domino."],
   ["4.3.0", "**Release 4.3.0.** **Gaps:** 09 - Reconcile now writes `RECON_<run>_gaps.csv` (one row per gap: NOT_REGISTERED, NO_MAIL, NO_VAULT with `ReconcileCheckVault=1`, DUPLICATE) with the agent to use; 08 accepts that file as its scope. **Duplicates:** `DuplicateGuard=1` - 01/02 flag and 03 SKIPS (`SKIPPED_DUPLICATE`) a user whose Internet address, short name, objectGUID or common name already belongs to a different registered Person document; 09 writes `RECON_<run>_duplicates.csv` with KEEP / DO_NOT_REGISTER / REVIEW. **Aborted batches:** Batch Manager action `RECOVER <batch id>` (read-only, real state per row, `RECOVER_<id>_<run>.csv`). Nothing is deleted automatically. Re-paste both libraries. Not compiled or run against Domino."],
   ["4.2.1", "**Release 4.2.1.** **Resume and batch management:** new `11 - Batch Manager` (state of every batch, CSV report, RESUME / REMAINDER / CLOSE), stale-run question and per-user heartbeat in 03, `bulkreg Stop` / `Unstop`. **Name precedence:** the `FullNameAfter` (or `NotesName`) of the reviewed batch row is the name the user is created with; the regenerated name is only used when that column is empty. **Password safety:** the initial-password row is written immediately after `RegisterNewUser`. **Fixes:** folder fill counts include deferred mail files; a resumed batch no longer double-counts users already registered in the server-load balance; 04 Verify compares the registered name, not the first FullName value. Re-paste both libraries; add agent 11. Not compiled or run against Domino."],
@@ -883,6 +885,7 @@ olc(
   "Include the database in the server backup. Optional: replicate it to a second server (for example in DR) for resilience.",
   "Size: every run writes one entry per action and per user (at LogLevel=INFO, roughly 3–8 entries per registered user, more with DEBUG). For 5000 users expect tens of thousands of entries; keep LogLevel=INFO for normal batches and archive the database when the project is closed."
 );
+note("**Jump database (4.7.0, B17b):** the ID that runs the jump database needs at least **Author** access here too. Its UPDATE refuses to start without this database, and every update run is written here as a Run document (tool `Update`) with its Entry lines.");
 done("bulkreg_log.nsf exists on the server, its ACL is set, and bulkreg.ini names it. The views are created in B20a; the smoke test (B21) creates the first documents.");
 
 // ---------- B16 / B17
@@ -912,6 +915,7 @@ ol(
 done("Both libraries save without errors. BulkRegCommon's outline shows the BR_… functions; BulkRegAgents' outline shows BR_RunPreflight, BR_RunBuildBatch, BR_RunRegisterBatch, BR_RunVerify and BR_RunExport.");
 
 h3("B17a Updating the code to a new release (every time the kit changes)");
+note("**From 4.7.0 use the jump database (B17b)** to install a release: no pasting, a test on a scratch copy first, and the new bulkreg.ini keys added for you. The manual steps below remain the fallback. From 4.6.0 the kit has five libraries (`BulkRegCommon`, `BulkRegAgents`, `BulkRegRecover`, `BulkRegDelete`, `BulkRegDeprov`, in this order) instead of two.");
 p("A new release changes **only the two libraries**. The agents stay as they are, because they only call `BR_Run…`. Replace the **whole** content of each library; never paste single functions on top of old ones (a function that exists twice gives **Duplicate procedure**, a missing one gives **Not declared**).");
 ol(
   "In Designer, open the library **BulkRegCommon**.",
@@ -923,6 +927,72 @@ ol(
   "Only if the release notes say so (rare: a new agent or a renamed BR_Run… Sub), update the agents as in B18."
 );
 done("Both libraries save without errors, Recompile All finishes without errors, and the first line of the next debug log shows the new version (`==== BulkReg <version> | tool=…`).");
+
+// ---------- B17b
+h2("B17b The jump database: install and update through DXL (from 4.7.0)");
+meta("Domino administrator (the ID that signs bulkreg.nsf)", "Notes / Domino Designer on the admin workstation", "creates BulkReg_Update.nsf once; afterwards changes the design of bulkreg.nsf and adds keys to your bulkreg.ini");
+p("The **jump database** `BulkReg_Update.nsf` is a small local database with one agent. It reads the kit folder, imports every script library and agent into bulkreg.nsf through **DXL**, compiles and signs them, and adds the keys a new release brings to your bulkreg.ini. You no longer paste code into Designer for each release.");
+tbl(["Safeguard", "What it means for you"], [
+  ["Test first", "Every element is first imported and compiled into a **scratch copy** of bulkreg.nsf (`bulkreg_updtest_<run>.nsf`). Any import or compile error stops the run **before** bulkreg.nsf is touched."],
+  ["Own template", "The DXL of each element is built from that element's **own** DXL exported from bulkreg.nsf; only the code is replaced, so agent name, trigger (Action menu) and target (None) stay as they are. A new element copies a sibling (library: BulkRegCommon, agent: an existing BulkReg agent)."],
+  ["Backup", "Before the real import: a design copy `bulkreg_backup_<run>.nsf` next to bulkreg.nsf (design only, no documents)."],
+  ["Order", "Libraries in dependency order (BulkRegCommon, BulkRegAgents, BulkRegRecover, BulkRegDelete, BulkRegDeprov), then the agents."],
+  ["Signing", "Each imported element is signed with your ID, one by one. Data documents are never re-signed."],
+  ["Verify", "Every element is read back (same number of code entries as written) and BulkRegCommon must report the kit version."],
+  ["bulkreg.ini", "Only keys your file lacks are inserted, each after the key that precedes it in the kit template, with its comment. Your lines and values are never changed. Backup `bulkreg.ini.bak.<run>`, read-back check, automatic restore if the check fails (same rules as `bulkreg.cmd IniUpgrade`)."],
+  ["Audit database", "UPDATE and the ini-only choice refuse to start unless the central log database (LogServer / LogDb, B15) opens with at least Author access. Every run, CHECK included, is recorded there (view 1. Runs, tool `Update`; lines in 8. Full log)."],
+  ["Wrong database", "The agent refuses its own database, its backup and scratch copies, and any database without the library BulkRegCommon."],
+], [2200, 7160]);
+warn("Not yet run against Domino. HCL documents the importer settings used (CompileLotusScript, DesignImportOption 6 = replace else create, NotesDatabase.Sign) but not the DXL layout of LotusScript; that is why the element's own DXL is the template and the scratch import comes first. Run the first CHECK against a **copy** of bulkreg.nsf if you want to be extra careful.");
+
+h3("B17b.1 Create the jump database (once)");
+ol(
+  "In the Notes client choose **File > Application > New**. **Server:** Local. **Title:** `BulkReg Update`. **File Name:** `BulkReg_Update.nsf`. Template **-Blank-**. Click **OK**.",
+  "Choose **File > Application > Access Control**: your admin ID **Manager**, -Default- and Anonymous **No Access**. Click **OK**.",
+  "Open the database in **Domino Designer**. Under **Code**, double-click **Script Libraries** > **New LotusScript Library**, name it exactly `BulkRegUpdate`, click **OK**.",
+  "Open `C:\\BulkReg\\kit\\lotusscript\\jump\\BulkRegUpdate.lss` in Notepad (Ctrl+A, Ctrl+C). In Designer click in the editor, **Ctrl+A**, **Ctrl+V**, **Ctrl+S**. *Result:* no error dialog; the outline shows BRU_Run and the other BRU_… functions.",
+  "Under **Code > Agents** click **New Agent**. Name: `BulkReg Update\\Update from kit`. Type **LotusScript**. Set **Shared**, **Runtime: On event > Action menu selection**, **Target: None**.",
+  "Paste the whole `lotusscript\\jump\\JumpAgent_UpdateFromKit.lss` into the editor (Ctrl+A, Ctrl+V), **Ctrl+S**.",
+  "Sign the database with your admin ID (**File > Application > Properties** is not enough: use the Domino Administrator **Files** tab > select BulkReg_Update.nsf > **Tools > Database > Sign**, all design elements)."
+);
+done("BulkReg_Update.nsf opens, and **Actions > BulkReg Update > Update from kit** is in its menu.");
+note("The jump database itself changes only when `lotusscript\\jump\\` changes in the kit (the sync script says so). Then repeat steps 3–7 for the changed file.");
+
+h3("B17b.2 First install into a new, empty bulkreg.nsf");
+p("The jump database needs one library and one agent as templates. On a brand-new bulkreg.nsf create these three by hand (B17, B18), in this order, then let the jump database install everything else:");
+ol(
+  "Library `BulkRegCommon` (paste BulkRegCommon.lss).",
+  "Library `BulkRegAgents` (paste BulkRegAgents.lss).",
+  "Agent `BulkReg\\01 - Preflight Check` (paste Agent01_Preflight.lss; Shared, Action menu selection, Target None).",
+  "Run the jump database as in B17b.3: **1. CHECK**, then **2. UPDATE**. It creates the remaining libraries and agents (00, 02–15)."
+);
+
+h3("B17b.3 Install a release (every time the kit changes)");
+ol(
+  "Make sure no BulkReg agent is running (log database view **1. Runs**: nothing RUNNING) and close Domino Designer.",
+  "Bring the kit folder up to date: `scripts\\windows\\BulkReg_SyncFromGitHub.ps1 -DryRun`, then without `-DryRun`. *Result:* it lists the changed `.lss` and ini files.",
+  "Open **BulkReg_Update.nsf** and choose **Actions > BulkReg Update > Update from kit**. Choose **1. CHECK**.",
+  "Answer the four questions (remembered for next time): kit folder `C:\\BulkReg\\kit`, your live `C:\\BulkReg\\config\\bulkreg.ini`, `bulkreg.nsf` (local path), output folder `C:\\BulkReg\\update`. *Result:* **CHECK OK** – every element imports and compiles on a scratch copy; nothing was changed. The message also says whether the log database has the form and the 8 views.",
+  "If the message says the **audit database is not usable**, correct LogServer / LogDb in bulkreg.ini or your access (Author or higher). If it lists **missing views or form**, run **00 - Set Up Log Database** in bulkreg.nsf (B20a). Then repeat step 3.",
+  "Run the agent again and choose **2. UPDATE**. Read the list (*replace* or *NEW* per element, and any element in bulkreg.nsf that is **not** in the kit and will not be recompiled), type `UPDATE`, click **OK**.",
+  "In the same run the agent shows the **bulkreg.ini keys** it will add. Read them, click **Yes**. *Result:* N key(s) added, all your values unchanged.",
+  "Read the result: **UPDATE DONE**, the backup name, the ini result and the report path (`C:\\BulkReg\\update\\<run>\\report.txt`).",
+  "Close and reopen bulkreg.nsf. Run `scripts\\windows\\bulkreg.cmd Versions`. In the log database, view **1. Runs** shows the run `16-Update LIVE-PRODUCTION` as **FINISHED**.",
+  "Pilot the release as its notes say before production use (one test batch, C-series)."
+);
+done("UPDATE DONE, Versions shows every line PASS, the run is FINISHED in the log database, and the next debug log of any agent starts with `==== BulkReg <new version>`.");
+p("**3. bulkreg.ini only** runs just the ini step (for example after you restored an old bulkreg.ini).");
+
+h3("B17b.4 If it fails");
+tbl(["Message", "Meaning", "What to do"], [
+  ["TEST IMPORT FAILED / TEST CHECK FAILED", "An element does not import or compile on the scratch copy", "Nothing was changed. Open the `*_log.xml` named in the message in the run folder and keep it with the report. The scratch copy is kept for diagnosis; delete it afterwards."],
+  ["The audit database … cannot be used", "LogServer / LogDb wrong, server down, or your access is below Author", "Nothing was changed. Fix it (B15), run again."],
+  ["UPDATE FAILED part-way / UPDATE INCOMPLETE", "The real import stopped after the scratch test had passed", "bulkreg.nsf may be partly updated. In Designer open bulkreg.nsf, **File > Application > Replace Design**, choose `bulkreg_backup_<run>.nsf`. It is a design copy without documents: **never rename it** to bulkreg.nsf. Then escalate with the run folder."],
+  ["READ-BACK CHECK FAILED (ini)", "The new bulkreg.ini did not read back as expected", "Your original file was restored automatically. Use `bulkreg.cmd IniUpgrade` (D-reference) and report it."],
+  ["… is not a BulkReg tool database / … backup or scratch copy", "The wrong file was chosen as target", "Run again and choose the real bulkreg.nsf."],
+  ["No … agent exists in the target to serve as template", "Empty bulkreg.nsf", "B17b.2."],
+], [2600, 2800, 3960]);
+note("Manual paste (B17, B17a, B18) still works as a fallback for any release.");
 
 // ---------- B18
 h2("B18 Create the six agents");
