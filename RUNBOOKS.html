@@ -1333,7 +1333,7 @@ footer{color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);padd
 </tr>
 <tr>
 <td>U0.5</td>
-<td>First install only: create an <strong>empty</strong> local <code>bulkreg.nsf</code> (template <em>-Blank-</em>, locally encrypted, only your admin ID in the ACL). Add no code: U3–U8 install everything and ask you to confirm the <strong>first install</strong>.</td>
+<td>First install only (if you already have a <code>bulkreg.nsf</code> with BulkReg agents, keep it and skip this step): create an <strong>empty</strong> local <code>bulkreg.nsf</code> (template <em>-Blank-</em>, locally encrypted, only your admin ID in the ACL). Add no code: U3–U8 install everything and ask you to confirm the <strong>first install</strong>.</td>
 <td>Empty database exists</td>
 </tr>
 </tbody>
@@ -1376,8 +1376,13 @@ footer{color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);padd
 </tr>
 <tr>
 <td>U6</td>
-<td>Run the agent again &gt; <strong>2. UPDATE</strong>. Read the list (<em>replace</em> / <em>NEW</em> per element, and any element <strong>not in the kit</strong>), type <code>UPDATE</code>.</td>
+<td>Run the agent again &gt; <strong>2. UPDATE</strong>. Read the list (<em>replace</em> / <em>NEW</em> per element, and any element <strong>not in the kit</strong>), type <code>UPDATE</code>. An existing <code>bulkreg.nsf</code> is updated in place: names are matched ignoring case, extra blanks and aliases, and every agent is set to Action menu selection / Target None.</td>
 <td><strong>UPDATE DONE</strong>; design backup <code>bulkreg_backup_&lt;run&gt;.nsf</code> next to <code>bulkreg.nsf</code></td>
+</tr>
+<tr>
+<td>U6a</td>
+<td>If it lists <strong>old agents not in the kit</strong> (for example <code>BulkReg\07 - Create Mail Files</code> from 4.1): answer <strong>Yes</strong> to remove them (they stay in the backup), or <strong>No</strong> to keep them.</td>
+<td>Actions menu shows only the kit's agents</td>
 </tr>
 <tr>
 <td>U7</td>

@@ -95,6 +95,8 @@ Click-by-click detail for every step: `archive/docs/html/BulkReg_Admin_Guide.htm
 
 After the pilot, daily work follows `RUNBOOKS.html`.
 
+**Already have a `bulkreg.nsf`** (built by hand with an earlier release, agents and libraries already in it)? Skip step 6 and keep it: step 7 (jump database), then step 8 updates it in place. All configuration is in `bulkreg.ini`, and the database holds only code and its welcome page, so nothing else is lost (the last-used ini path is kept in `notes.ini`). See section 6.2, "Existing bulkreg.nsf".
+
 ---
 
 ## 5. Configuration
@@ -187,6 +189,13 @@ The jump database only changes when `lotusscript\jump\` changes (then repeat ste
 | 6 | Pilot the release: Runbook 1, D6 with `RecoverMaxCreates=10`; agent 15: Runbook 2, W3, P1–P6. | — |
 
 **How it stays safe:** the kit's DXL is built from each element's **own** DXL exported from `bulkreg.nsf` (only the code is replaced: agent trigger and target stay as they are; a new element copies a sibling; on a first install into an empty `bulkreg.nsf`, the jump database's own library and agent are the templates). Nothing is ever pasted into `bulkreg.nsf`. Everything is first imported into a **scratch copy**: any import or compile error stops the run before `bulkreg.nsf` is touched. A design backup comes next, then the real import (libraries first, in dependency order), signing with your ID and a check that every element exists. DXL files, importer logs and a report stay in `C:\BulkReg\update\<run>\`. Only `lotusscript\*.lss` is imported (never `archive\` or `jump\`), and only into a database that contains `BulkRegCommon` or is completely empty (first install, which you confirm).
+
+**Existing bulkreg.nsf, built by hand or with an older release:** just run CHECK and UPDATE against it.
+- Elements are matched by name **ignoring case, extra blanks and any alias** (`BulkReg\01 -  Preflight Check|pf` is agent 01) and replaced **in place**, so no duplicates appear in the Actions menu. Missing libraries and agents (for example 12–15 on a 4.5 database) are created.
+- Every agent's trigger and target are set to **Action menu selection / Target None**, copied from the jump database's own agent. This also repairs agents saved with Designer's default target *All selected documents*.
+- A database that has `BulkReg\…` agents but no `BulkRegCommon` library (an older naming) is accepted after you confirm it.
+- After the import, agents in the BulkReg menu that are **not in the kit** (retired or renamed in an older release, e.g. `BulkReg\07 - Create Mail Files`) are listed; they are removed **only if you answer Yes** and stay in the design backup.
+- Its ACL, local encryption and welcome page are kept (only design elements of the kit are imported).
 
 **The audit database is part of every run:** the jump agent opens the separate audit (central log) database named by `LogServer` / `LogDb` in your `bulkreg.ini`. **UPDATE** and **bulkreg.ini only** refuse to start (nothing changed) unless it opens with at least **Author** access. Every run, CHECK included, is recorded there in the agents' own format: one **Run** document (tool `Update`, status, summary, kit version, run folder) in view *1. Runs*, and one **Entry** per report line in *8. Full log* (warnings and errors also in *6. Problems*). It also checks that the form `BRLogEntry` and the 8 BulkReg views exist and tells you to run *00 - Set Up Log Database* if any is missing.
 

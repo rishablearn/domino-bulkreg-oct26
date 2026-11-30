@@ -942,7 +942,8 @@ tbl(["Safeguard", "What it means for you"], [
   ["Verify", "Every element is read back (same number of code entries as written) and BulkRegCommon must report the kit version."],
   ["bulkreg.ini", "Only keys your file lacks are inserted, each after the key that precedes it in the kit template, with its comment. Your lines and values are never changed. Backup `bulkreg.ini.bak.<run>`, read-back check, automatic restore if the check fails (same rules as `bulkreg.cmd IniUpgrade`)."],
   ["Audit database", "UPDATE and the ini-only choice refuse to start unless the central log database (LogServer / LogDb, B15) opens with at least Author access. Every run, CHECK included, is recorded there (view 1. Runs, tool `Update`; lines in 8. Full log)."],
-  ["Wrong database", "The agent refuses its own database, its backup and scratch copies, and any database without the library BulkRegCommon."],
+  ["Existing database", "An existing bulkreg.nsf is updated in place: names matched ignoring case, blanks and aliases; every agent set to Action menu selection / Target None; old BulkReg agents removed only if you agree (B17b.2a)."],
+  ["Wrong database", "The agent refuses its own database, its backup and scratch copies, and any database that has code but neither BulkRegCommon nor a BulkReg\\… agent. An empty database is a first install (B17b.2)."],
 ], [2200, 7160]);
 warn("Not yet run against Domino. HCL documents the importer settings used (CompileLotusScript, DesignImportOption 6 = replace else create, NotesDatabase.Sign) but not the DXL layout of LotusScript; that is why the element's own DXL is the template and the scratch import comes first. Run the first CHECK against a **copy** of bulkreg.nsf if you want to be extra careful.");
 
@@ -969,6 +970,17 @@ ol(
 );
 note("For a first install the DXL format comes from the jump database's **own** library `BulkRegUpdate` and agent `BulkReg Update\\Update from kit` (made in Designer in B17b.1, Shared, Action menu selection, Target None). Keep their names and settings exactly; the agent's trigger and target are copied to every BulkReg agent. A database that has other code but no BulkRegCommon is refused.");
 
+h3("B17b.2a Existing bulkreg.nsf (built by hand or with an older release)");
+p("Keep it: all configuration is in bulkreg.ini, and bulkreg.nsf holds only code and its welcome page (the last-used ini path is in notes.ini). Run B17b.3 against it. The jump database then:");
+ul(
+  "matches every element by name **ignoring case, extra blanks and any alias** (`BulkReg\\01 -  Preflight Check|pf` is agent 01) and replaces it **in place** – no duplicates in the Actions menu;",
+  "creates the libraries and agents the database does not have yet (for example 12–15 on a 4.5 database);",
+  "sets every agent to **Action menu selection / Target None**, copied from its own agent – this also repairs agents saved with Designer's default target *All selected documents*;",
+  "accepts a database that has `BulkReg\\…` agents but no BulkRegCommon library, after you confirm it;",
+  "after the import, lists agents in the BulkReg menu that are **not in the kit** (retired or renamed, e.g. `BulkReg\\07 - Create Mail Files`) and removes them **only if you answer Yes**; they stay in the design backup;",
+  "keeps the ACL, local encryption and the welcome page."
+);
+
 h3("B17b.3 Install a release (every time the kit changes)");
 ol(
   "Make sure no BulkReg agent is running (log database view **1. Runs**: nothing RUNNING) and close Domino Designer.",
@@ -977,6 +989,7 @@ ol(
   "Answer the four questions (remembered for next time): kit folder `C:\\BulkReg\\kit`, your live `C:\\BulkReg\\config\\bulkreg.ini`, `bulkreg.nsf` (local path), output folder `C:\\BulkReg\\update`. *Result:* **CHECK OK** – every element imports and compiles on a scratch copy; nothing was changed. The message also says whether the log database has the form and the 8 views.",
   "If the message says the **audit database is not usable**, correct LogServer / LogDb in bulkreg.ini or your access (Author or higher). If it lists **missing views or form**, run **00 - Set Up Log Database** in bulkreg.nsf (B20a). Then repeat step 3.",
   "Run the agent again and choose **2. UPDATE**. Read the list (*replace* or *NEW* per element, and any element in bulkreg.nsf that is **not** in the kit and will not be recompiled), type `UPDATE`, click **OK**.",
+  "If it lists **old agents not in the kit**, answer **Yes** to remove them (they stay in the backup) or **No** to keep them.",
   "In the same run the agent shows the **bulkreg.ini keys** it will add. Read them, click **Yes**. *Result:* N key(s) added, all your values unchanged.",
   "Read the result: **UPDATE DONE**, the backup name, the ini result and the report path (`C:\\BulkReg\\update\\<run>\\report.txt`).",
   "Close and reopen bulkreg.nsf. Run `scripts\\windows\\bulkreg.cmd Versions`. In the log database, view **1. Runs** shows the run `16-Update LIVE-PRODUCTION` as **FINISHED**.",

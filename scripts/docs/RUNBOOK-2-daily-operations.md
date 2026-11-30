@@ -136,7 +136,7 @@ Every release is installed into `bulkreg.nsf` by the **jump database** `BulkReg_
 | U0.2 | Designer > Code > Script Libraries > New LotusScript Library **`BulkRegUpdate`**: Ctrl+A, paste the whole `lotusscript\jump\BulkRegUpdate.lss`, Ctrl+S. | Saved without errors |
 | U0.3 | New agent **`BulkReg Update\Update from kit`**: Shared, LotusScript, *On event > Action menu selection*, Target *None*. Paste `lotusscript\jump\JumpAgent_UpdateFromKit.lss`, Ctrl+S. | Saved without errors |
 | U0.4 | Sign the database with your admin ID (the one that signs `bulkreg.nsf`). | Signed |
-| U0.5 | First install only: create an **empty** local `bulkreg.nsf` (template *-Blank-*, locally encrypted, only your admin ID in the ACL). Add no code: U3–U8 install everything and ask you to confirm the **first install**. | Empty database exists |
+| U0.5 | First install only (if you already have a `bulkreg.nsf` with BulkReg agents, keep it and skip this step): create an **empty** local `bulkreg.nsf` (template *-Blank-*, locally encrypted, only your admin ID in the ACL). Add no code: U3–U8 install everything and ask you to confirm the **first install**. | Empty database exists |
 
 These two elements are the **only** code you ever paste, and they are also the DXL templates for a first install: keep their names and the agent settings exactly. Repeat U0.2–U0.4 only when the sync script says `lotusscript/jump` changed.
 
@@ -149,7 +149,8 @@ These two elements are the **only** code you ever paste, and they are also the D
 | U3 | Jump database > Actions > **BulkReg Update\Update from kit** > **1. CHECK**. Answer: kit folder (`C:\BulkReg\kit`), live `bulkreg.ini`, `bulkreg.nsf`, output folder (`C:\BulkReg\update`). They are remembered next time. | **CHECK OK**: every element imports and compiles on a scratch copy; nothing changed. The message says *form and 8 views present* for the audit database |
 | U4 | If the message says the audit database is **not usable**: fix `LogServer` / `LogDb` in `bulkreg.ini` or your access (Author or higher). If it lists **missing views or form**: run *00 - Set Up Log Database* in `bulkreg.nsf`. Then U3 again. | Audit database OK |
 | U5 | Back up `C:\BulkReg\config\bulkreg.ini` (the jump agent also makes `bulkreg.ini.bak.<run>`). | Backup in the ticket |
-| U6 | Run the agent again > **2. UPDATE**. Read the list (*replace* / *NEW* per element, and any element **not in the kit**), type `UPDATE`. | **UPDATE DONE**; design backup `bulkreg_backup_<run>.nsf` next to `bulkreg.nsf` |
+| U6 | Run the agent again > **2. UPDATE**. Read the list (*replace* / *NEW* per element, and any element **not in the kit**), type `UPDATE`. An existing `bulkreg.nsf` is updated in place: names are matched ignoring case, extra blanks and aliases, and every agent is set to Action menu selection / Target None. | **UPDATE DONE**; design backup `bulkreg_backup_<run>.nsf` next to `bulkreg.nsf` |
+| U6a | If it lists **old agents not in the kit** (for example `BulkReg\07 - Create Mail Files` from 4.1): answer **Yes** to remove them (they stay in the backup), or **No** to keep them. | Actions menu shows only the kit's agents |
 | U7 | In the same run, the **bulkreg.ini** question: read the keys it will add, answer **Yes**. | *N key(s) added, all your values unchanged* |
 | U8 | Close and reopen `bulkreg.nsf`. `bulkreg.cmd Versions`. Audit database view *1. Runs*: the run `16-Update LIVE-PRODUCTION` is `FINISHED`. | Every line PASS |
 | U9 | Pilot the release before production use: one test batch (R0), and what the release notes ask for (README section 6, "What is new"). For 4.7.0: Runbook 1, D6 with `RecoverMaxCreates=10`, and W3 P1–P6 before any live run of agent 15. | Pilot OK |

@@ -74,6 +74,7 @@ Dim gUNote As String            ' audit database note shown with the result
 Dim gULines() As String         ' report lines of this run (become Entry documents)
 Dim gUNL As Integer
 Dim gUFirst As Boolean          ' first install into an empty bulkreg.nsf
+Dim gUTrig As String, gUDocSet As String, gUTplLoaded As Boolean   ' agent settings of this database's own agent
 
 ' one element of the kit
 Type BRUElem
@@ -97,7 +98,7 @@ Sub BRU_Run()
 
 	Set gUS = New NotesSession
 	Set ws = New NotesUIWorkspace
-	Set gULdb = Nothing: gUNote = "": gUNL = 0: gUFirst = False: gUMode = "": gUKitVer = "": gUReport = "": gUStart = Now
+	Set gULdb = Nothing: gUNote = "": gUNL = 0: gUFirst = False: gUTrig = "": gUDocSet = "": gUTplLoaded = False: gUMode = "": gUKitVer = "": gUReport = "": gUStart = Now
 	Set jdb = gUS.CurrentDatabase
 	gURun = Format$(Now, "yyyymmdd-hhnnss")
 	gUSep = "\"
@@ -176,10 +177,19 @@ Sub BRU_Run()
 	If InStr(LCase$(tdb.FilePath), "bulkreg_backup_") > 0 Or InStr(LCase$(tdb.FilePath), "bulkreg_updtest_") > 0 Then Error 16008, "The target is a backup or scratch copy made by this agent: " & tdb.FilePath
 	Call BRU_FindExisting(tdb, els, n)
 	If BRU_FindElem(els, n, "LIB", "BulkRegCommon") < 0 Then Error 16004, "Internal: the kit has no BulkRegCommon.lss"
-	If els(BRU_FindElem(els, n, "LIB", "BulkRegCommon")).NoteID = "" Then
-		' no BulkRegCommon: only an EMPTY database (no library, no agent) is accepted - that is a first install
-		If Not BRU_IsEmptyDesign(tdb) Then Error 16005, target & _
-		" has no script library BulkRegCommon but other libraries or agents: it is not a BulkReg tool database. Choose the right file, or a new empty bulkreg.nsf for a first install."
+	If els(BRU_FindElem(els, n, "LIB", "BulkRegCommon")).NoteID = "" And Not BRU_IsEmptyDesign(tdb) Then
+		' no BulkRegCommon but code: accepted only when it already has BulkReg agents (an older or hand-built BulkReg database)
+		If Not BRU_HasBulkRegAgents(tdb) Then Error 16005, target & _
+		" has code but neither the library BulkRegCommon nor any 'BulkReg\...' agent: it is not a BulkReg tool database. Choose the right file, or a new empty bulkreg.nsf for a first install."
+		ans = ws.Prompt(PROMPT_YESNO, "BulkReg Update - existing BulkReg database", tdb.FilePath & " has BulkReg agents but no library BulkRegCommon (an older or hand-built BulkReg database)." & Chr$(10) & Chr$(10) & _
+		"Update it to kit " & kitVer & "? Existing agents are replaced in place, missing libraries and agents are created. All configuration stays in bulkreg.ini; a design backup is made before the real import.")
+		If ans <> 1 Then
+			Call BRU_Done("Cancelled: nothing was changed.", 64)
+			Exit Sub
+		End If
+		Call BRU_Log("existing BulkReg database without BulkRegCommon: " & tdb.FilePath)
+	ElseIf els(BRU_FindElem(els, n, "LIB", "BulkRegCommon")).NoteID = "" Then
+		' no library and no agent at all: a first install
 		gUFirst = True
 		ans = ws.Prompt(PROMPT_YESNO, "BulkReg Update - first install", tdb.FilePath & " has no libraries and no agents." & Chr$(10) & Chr$(10) & _
 		"Install ALL " & n & " libraries and agents of kit " & kitVer & " into it (first install)?" & Chr$(10) & _
@@ -260,6 +270,8 @@ Sub BRU_Run()
 		Exit Sub
 	End If
 	Call BRU_Log("verified: all " & n & " elements present with the kit's code, version " & kitVer)
+	res = BRU_RemoveOldAgents(ws, tdb, els, n, backupPath)
+	If res <> "" Then Call BRU_Log(res)
 
 	' ---------- 7: ini ----------
 	iniMsg = BRU_IniMerge(ws, kit & "config" & gUSep & "bulkreg.ini", iniPath, nIni)
@@ -356,7 +368,7 @@ Function BRU_FindElem(els() As BRUElem, n As Integer, kind As String, nm As Stri
 	Dim i As Integer
 	BRU_FindElem = -1
 	For i = 0 To n - 1
-		If els(i).Kind = kind And LCase$(els(i).ElName) = LCase$(nm) Then
+		If els(i).Kind = kind And BRU_NormTitle(els(i).ElName) = BRU_NormTitle(nm) Then
 			BRU_FindElem = i: Exit Function
 		End If
 	Next
@@ -369,7 +381,7 @@ Sub BRU_FindExisting(db As NotesDatabase, els() As BRUElem, n As Integer)
 	Call BRU_TitleMap(db, True, libs)
 	Call BRU_TitleMap(db, False, ags)
 	For i = 0 To n - 1
-		k = LCase$(els(i).ElName)
+		k = BRU_NormTitle(els(i).ElName)
 		els(i).NoteID = ""
 		If els(i).Kind = "LIB" Then
 			If IsElement(libs(k)) Then els(i).NoteID = libs(k)
@@ -378,6 +390,141 @@ Sub BRU_FindExisting(db As NotesDatabase, els() As BRUElem, n As Integer)
 		End If
 	Next
 End Sub
+
+' Key for matching design element names: part before any "|" alias, lower case, single blanks.
+' "BulkReg\01 -  Preflight Check|pre" and "bulkreg\01 - preflight check" are the same element.
+Function BRU_NormTitle(t As String) As String
+	Dim s As String
+	s = t
+	If InStr(s, "|") > 0 Then s = StrLeft(s, "|")
+	s = LCase$(Trim$(Replace(s, Chr$(9), " ")))
+	Do While InStr(s, "  ") > 0
+		s = Replace(s, "  ", " ")
+	Loop
+	BRU_NormTitle = s
+End Function
+
+' True when db has at least one agent named "BulkReg\..." (not this update database's own "BulkReg Update\...")
+Function BRU_HasBulkRegAgents(db As NotesDatabase) As Boolean
+	Dim ags List As String
+	Call BRU_TitleMap(db, False, ags)
+	ForAll x In ags
+		If Left$(ListTag(x), 8) = "bulkreg\" Then
+			BRU_HasBulkRegAgents = True
+			Exit ForAll
+		End If
+	End ForAll
+End Function
+
+' Replaces <trigger> and <documentset> of an agent's DXL with those of this update database's own agent
+' (Shared, Action menu selection, Target None). Leaves the DXL unchanged, with a warning, if either is missing.
+Function BRU_NormaliseAgent(x As String, nm As String) As String
+	Dim jm List As String, jdxl As String, s As String
+	BRU_NormaliseAgent = x
+	If Not gUTplLoaded Then
+		gUTplLoaded = True
+		Call BRU_TitleMap(gUS.CurrentDatabase, False, jm)
+		If IsElement(jm(BRU_NormTitle(BRU_JUMP_AGENT))) Then
+			jdxl = BRU_ExportNote(gUS.CurrentDatabase, jm(BRU_NormTitle(BRU_JUMP_AGENT)))
+			gUTrig = BRU_ElementText(jdxl, "trigger")
+			gUDocSet = BRU_ElementText(jdxl, "documentset")
+		End If
+		If gUTrig = "" Or gUDocSet = "" Then Call BRU_Log("WARNING: the agent '" & BRU_JUMP_AGENT & "' of this database has no <trigger>/<documentset> in its DXL: agent settings are left as they are")
+	End If
+	If gUTrig = "" Or gUDocSet = "" Then Exit Function
+	s = x
+	If BRU_ElementText(s, "trigger") = "" Or BRU_ElementText(s, "documentset") = "" Then
+		Call BRU_Log("WARNING: agent " & nm & ": no <trigger>/<documentset> in its DXL, settings left as they are")
+		Exit Function
+	End If
+	If BRU_ElementText(s, "trigger") <> gUTrig Or BRU_ElementText(s, "documentset") <> gUDocSet Then
+		Call BRU_Log("agent " & nm & ": trigger/target set to Action menu selection / None (as the update database's own agent)")
+	End If
+	s = BRU_ReplaceElementText(s, "trigger", gUTrig)
+	s = BRU_ReplaceElementText(s, "documentset", gUDocSet)
+	BRU_NormaliseAgent = s
+End Function
+
+' Start and end (exclusive) of the first <tag .../> or <tag ...>...</tag>; False when not found
+Function BRU_ElementSpan(x As String, tag As String, ps As Long, pe As Long) As Boolean
+	Dim pc As Long, p2 As Long
+	ps = InStr(x, "<" & tag & " ")
+	If ps = 0 Then ps = InStr(x, "<" & tag & ">")
+	If ps = 0 Then ps = InStr(x, "<" & tag & "/>")
+	If ps = 0 Then Exit Function
+	pc = InStr(ps, x, ">")
+	If pc = 0 Then Exit Function
+	If Mid$(x, pc - 1, 1) = "/" Then
+		pe = pc + 1
+	Else
+		p2 = InStr(ps, x, "</" & tag & ">")
+		If p2 = 0 Then Exit Function
+		pe = p2 + Len("</" & tag & ">")
+	End If
+	BRU_ElementSpan = True
+End Function
+
+Function BRU_ElementText(x As String, tag As String) As String
+	Dim ps As Long, pe As Long
+	If BRU_ElementSpan(x, tag, ps, pe) Then BRU_ElementText = Mid$(x, ps, pe - ps)
+End Function
+
+Function BRU_ReplaceElementText(x As String, tag As String, newText As String) As String
+	Dim ps As Long, pe As Long
+	BRU_ReplaceElementText = x
+	If BRU_ElementSpan(x, tag, ps, pe) Then BRU_ReplaceElementText = Left$(x, ps - 1) & newText & Mid$(x, pe)
+End Function
+
+' After a verified live import: agents named "BulkReg\..." that are not in the kit (retired or renamed in an older
+' release) are listed and, only if you say Yes, removed. They are in the design backup. Returns a log line.
+Function BRU_RemoveOldAgents(ws As NotesUIWorkspace, db As NotesDatabase, els() As BRUElem, n As Integer, backupPath As String) As String
+	On Error GoTo ErrH
+	Dim ags List As String, keep List As Boolean, i As Integer, lst As String, c As Integer, d As NotesDocument
+	Dim ans As Variant, ttl As String, ag As NotesAgent, nOk As Integer, nBad As Integer
+	Call BRU_TitleMap(db, False, ags)
+	For i = 0 To n - 1
+		If els(i).Kind = "AGENT" Then keep(BRU_NormTitle(els(i).ElName)) = True
+	Next
+	ForAll x In ags
+		If Left$(ListTag(x), 8) = "bulkreg\" And Not IsElement(keep(ListTag(x))) Then
+			Set d = db.GegUDocSetumentByID(CStr(x))
+			If Not (d Is Nothing) Then
+				lst = lst & "  " & CStr(d.GetItemValue("$TITLE")(0)) & Chr$(10): c = c + 1
+			End If
+		End If
+	End ForAll
+	If c = 0 Then Exit Function
+	ans = ws.Prompt(PROMPT_YESNO, "BulkReg Update - old agents", c & " agent(s) in the BulkReg menu are NOT part of kit " & gUKitVer & _
+	" (retired or renamed in an older release):" & Chr$(10) & Chr$(10) & lst & Chr$(10) & _
+	"Remove them? They stay in the design backup " & backupPath & ". Answer No to keep them (they are not updated).")
+	If ans <> 1 Then
+		BRU_RemoveOldAgents = "old BulkReg agents kept (you answered No): " & Replace(Trim$(lst), Chr$(10), ";")
+		Exit Function
+	End If
+	ForAll y In ags
+		If Left$(ListTag(y), 8) = "bulkreg\" And Not IsElement(keep(ListTag(y))) Then
+			Set d = db.GegUDocSetumentByID(CStr(y))
+			If Not (d Is Nothing) Then
+				ttl = CStr(d.GetItemValue("$TITLE")(0))
+				If InStr(ttl, "|") > 0 Then ttl = StrLeft(ttl, "|")
+				Set ag = db.GetAgent(ttl)
+				If ag Is Nothing Then
+					nBad = nBad + 1
+					Call BRU_Log("WARNING: old agent " & ttl & " not found by name: remove it in Designer")
+				Else
+					Call ag.Remove()
+					nOk = nOk + 1
+					Call BRU_Log("removed old agent " & ttl)
+				End If
+			End If
+		End If
+	End ForAll
+	BRU_RemoveOldAgents = nOk & " old BulkReg agent(s) removed" & BR_UIIf(nBad > 0, ", " & nBad & " to remove by hand in Designer", "")
+	Exit Function
+ErrH:
+	BRU_RemoveOldAgents = "WARNING: removing old agents stopped: " & Error$ & " (err " & Err & "); remove the rest in Designer"
+	Exit Function
+End Function
 
 ' True when db has no script library and no agent at all (a new, empty bulkreg.nsf)
 Function BRU_IsEmptyDesign(db As NotesDatabase) As Boolean
@@ -404,11 +551,9 @@ Sub BRU_TitleMap(db As NotesDatabase, libs As Boolean, m List As String)
 	Call nc.BuildCollection()
 	nid = nc.GetFirstNoteId()
 	Do While nid <> ""
-		Set d = db.GetDocumentByID(nid)
+		Set d = db.GegUDocSetumentByID(nid)
 		If Not (d Is Nothing) Then
-			ttl = CStr(d.GetItemValue("$TITLE")(0))
-			If InStr(ttl, "|") > 0 Then ttl = StrLeft(ttl, "|")
-			m(LCase$(Trim$(ttl))) = nid
+			m(BRU_NormTitle(CStr(d.GetItemValue("$TITLE")(0)))) = nid
 		End If
 		nid = nc.GetNextNoteId(nid)
 	Loop
@@ -435,7 +580,7 @@ End Function
 ' ---------- DXL ----------
 Function BRU_ExportNote(db As NotesDatabase, nid As String) As String
 	Dim ex As NotesDXLExporter, d As NotesDocument
-	Set d = db.GetDocumentByID(nid)
+	Set d = db.GegUDocSetumentByID(nid)
 	If d Is Nothing Then Error 16020, "Design note " & nid & " not found"
 	Set ex = gUS.CreateDXLExporter()
 	ex.OutputDOCTYPE = False
@@ -465,7 +610,7 @@ Function BRU_BuildDxl(db As NotesDatabase, els() As BRUElem, n As Integer, i As 
 		If nid = "" Then
 			Set srcDb = gUS.CurrentDatabase
 			Call BRU_TitleMap(srcDb, els(i).Kind = "LIB", jm)
-			k = LCase$(BR_UIIf(els(i).Kind = "LIB", BRU_JUMP_LIB, BRU_JUMP_AGENT))
+			k = BRU_NormTitle(BR_UIIf(els(i).Kind = "LIB", BRU_JUMP_LIB, BRU_JUMP_AGENT))
 			If IsElement(jm(k)) Then nid = jm(k)
 			If nid = "" Then Error 16021, "No template for the new " & LCase$(els(i).Kind) & " " & els(i).ElName & _
 			": this update database must contain its library '" & BRU_JUMP_LIB & "' and its agent '" & BRU_JUMP_AGENT & "' (README section 6.1)"
@@ -484,6 +629,10 @@ Function BRU_BuildDxl(db As NotesDatabase, els() As BRUElem, n As Integer, i As 
 		tpl = BRU_RemoveRootAttr(tpl, root, "comment")
 		tpl = BRU_RemoveElement(tpl, "rundata")                       ' last-run data of the sibling agent
 	End If
+
+	' agents: Action menu selection + Target None, taken from this update database's own agent (fixes agents that were
+	' saved with Designer's default target "All selected documents" or another trigger)
+	If els(i).Kind = "AGENT" Then tpl = BRU_NormaliseAgent(tpl, els(i).ElName)
 
 	' replace every <code event=...>...</code> block with the kit's events, at the place of the first one
 	firstPos = 0
@@ -948,9 +1097,9 @@ Function BRU_Others(db As NotesDatabase, els() As BRUElem, n As Integer) As Stri
 	Call BRU_TitleMap(db, False, ags)
 	For i = 0 To n - 1
 		If els(i).Kind = "LIB" Then
-			If IsElement(libs(LCase$(els(i).ElName))) Then Erase libs(LCase$(els(i).ElName))
+			If IsElement(libs(BRU_NormTitle(els(i).ElName))) Then Erase libs(BRU_NormTitle(els(i).ElName))
 		Else
-			If IsElement(ags(LCase$(els(i).ElName))) Then Erase ags(LCase$(els(i).ElName))
+			If IsElement(ags(BRU_NormTitle(els(i).ElName))) Then Erase ags(BRU_NormTitle(els(i).ElName))
 		End If
 	Next
 	ForAll x In libs
@@ -1085,7 +1234,7 @@ Function BRU_AuditWrite(st As String, summary As String) As String
 	If gULdb Is Nothing Then Exit Function
 	Set nn = New NotesName(gUS.UserName)
 	rTitle = Format$(gUStart, "yyyy-mm-dd hh:nn") & "  16-Update  " & gUMode & "  " & nn.Abbreviated
-	Set d = BRU_AuditDoc("Run", rTitle)
+	Set d = BRU_AudigUDocSet("Run", rTitle)
 	Call d.ReplaceItemValue("Status", st)
 	Call d.ReplaceItemValue("StartTime", gUStart)
 	Call d.ReplaceItemValue("EndTime", Now)
@@ -1099,7 +1248,7 @@ Function BRU_AuditWrite(st As String, summary As String) As String
 		lv = "INFO"
 		If Left$(gULines(i), 7) = "WARNING" Then lv = "WARN"
 		If Left$(gULines(i), 7) = "ABORTED" Or InStr(gULines(i), "FAILED") > 0 Then lv = "ERROR"
-		Set d = BRU_AuditDoc("Entry", rTitle)
+		Set d = BRU_AudigUDocSet("Entry", rTitle)
 		Call d.ReplaceItemValue("Level", lv)
 		Call d.ReplaceItemValue("Message", Left$(gULines(i), 15000))
 		Call d.Save(True, False)
@@ -1110,7 +1259,7 @@ ErrH:
 	Exit Function
 End Function
 
-Function BRU_AuditDoc(docType As String, rTitle As String) As NotesDocument
+Function BRU_AudigUDocSet(docType As String, rTitle As String) As NotesDocument
 	Dim d As NotesDocument
 	Set d = gULdb.CreateDocument()
 	Call d.ReplaceItemValue("Form", "BRLogEntry")
@@ -1128,7 +1277,7 @@ Function BRU_AuditDoc(docType As String, rTitle As String) As NotesDocument
 	Call d.ReplaceItemValue("LogTime", Now)
 	Call d.ReplaceItemValue("Day", Format$(Now, "yyyy-mm-dd"))
 	Call d.ReplaceItemValue("TimeText", Format$(Now, "hh:nn:ss"))
-	Set BRU_AuditDoc = d
+	Set BRU_AudigUDocSet = d
 End Function
 
 Sub BRU_MkDirs(p As String)
