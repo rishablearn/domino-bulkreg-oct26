@@ -526,6 +526,35 @@ ErrH:
 	Exit Function
 End Function
 
+' DXL of the first element of the same kind that HAS code: another kit element in db (libraries: BulkRegCommon first),
+' else this update database's own library / agent. Raises an error when none is found.
+Function BRU_SiblingTemplate(db As NotesDatabase, els() As BRUElem, n As Integer, i As Integer) As String
+	Dim j As Integer, t As String, jm List As String, k As String, jdb As NotesDatabase
+	For j = 0 To n - 1
+		If j <> i And els(j).Kind = els(i).Kind And els(j).NoteID <> "" Then
+			t = BRU_ExportNote(db, els(j).NoteID)
+			If InStr(t, "<code event=") > 0 Then
+				Call BRU_Log(LCase$(els(i).Kind) & " " & els(i).ElName & ": DXL template = " & els(j).ElName)
+				BRU_SiblingTemplate = t
+				Exit Function
+			End If
+		End If
+	Next
+	Set jdb = gUS.CurrentDatabase
+	Call BRU_TitleMap(jdb, els(i).Kind = "LIB", jm)
+	k = BRU_NormTitle(BR_UIIf(els(i).Kind = "LIB", BRU_JUMP_LIB, BRU_JUMP_AGENT))
+	If IsElement(jm(k)) Then
+		t = BRU_ExportNote(jdb, jm(k))
+		If InStr(t, "<code event=") > 0 Then
+			Call BRU_Log(LCase$(els(i).Kind) & " " & els(i).ElName & ": DXL template = this update database's " & BR_UIIf(els(i).Kind = "LIB", BRU_JUMP_LIB, BRU_JUMP_AGENT))
+			BRU_SiblingTemplate = t
+			Exit Function
+		End If
+	End If
+	Error 16021, "No DXL template for the " & LCase$(els(i).Kind) & " " & els(i).ElName & ": no other " & LCase$(els(i).Kind) & _
+	" in bulkreg.nsf has code, and this update database's own '" & BR_UIIf(els(i).Kind = "LIB", BRU_JUMP_LIB, BRU_JUMP_AGENT) & "' is missing or empty (README section 6.1)"
+End Function
+
 ' True when db has no script library and no agent at all (a new, empty bulkreg.nsf)
 Function BRU_IsEmptyDesign(db As NotesDatabase) As Boolean
 	Dim libs List As String, ags List As String
@@ -591,35 +620,23 @@ End Function
 Function BRU_BuildDxl(db As NotesDatabase, els() As BRUElem, n As Integer, i As Integer) As String
 	Dim tpl As String, nid As String, j As Integer, root As String, isSibling As Boolean, code As String, k As String
 	Dim p1 As Long, p2 As Long, pc As Long, firstPos As Long, s As String
-	Dim srcDb As NotesDatabase, jm List As String
 	root = BR_UIIf(els(i).Kind = "LIB", "scriptlibrary", "agent")
-	Set srcDb = db
+	' template: the element's own DXL; for a NEW element, or one that exists but holds NO code (empty, or never saved
+	' after a compile error), the DXL of a sibling that has code, else this update database's own library / agent
 	nid = els(i).NoteID
-	If nid = "" Then
-		' template for a NEW element: a sibling in bulkreg.nsf, else this update database's own library / agent
-		isSibling = True
-		If els(i).Kind = "LIB" Then
-			nid = els(BRU_FindElem(els, n, "LIB", "BulkRegCommon")).NoteID
-		Else
-			For j = 0 To n - 1
-				If els(j).Kind = "AGENT" And els(j).NoteID <> "" Then
-					nid = els(j).NoteID: Exit For
-				End If
-			Next
-		End If
-		If nid = "" Then
-			Set srcDb = gUS.CurrentDatabase
-			Call BRU_TitleMap(srcDb, els(i).Kind = "LIB", jm)
-			k = BRU_NormTitle(BR_UIIf(els(i).Kind = "LIB", BRU_JUMP_LIB, BRU_JUMP_AGENT))
-			If IsElement(jm(k)) Then nid = jm(k)
-			If nid = "" Then Error 16021, "No template for the new " & LCase$(els(i).Kind) & " " & els(i).ElName & _
-			": this update database must contain its library '" & BRU_JUMP_LIB & "' and its agent '" & BRU_JUMP_AGENT & "' (README section 6.1)"
+	If nid <> "" Then
+		tpl = BRU_ExportNote(db, nid)
+		If InStr(tpl, "<code event=") = 0 Then
+			Call BRU_Log("WARNING: " & LCase$(els(i).Kind) & " " & els(i).ElName & " exists in bulkreg.nsf but holds no code " & _
+			"(empty, or not saved after a compile error): it is replaced, with a sibling's DXL as template")
+			tpl = ""
 		End If
 	End If
-	tpl = BRU_ExportNote(srcDb, nid)
+	If tpl = "" Then
+		isSibling = True
+		tpl = BRU_SiblingTemplate(db, els, n, i)
+	End If
 	If InStr(tpl, "<" & root) = 0 Then Error 16022, "Unexpected DXL for " & els(i).ElName & ": no <" & root & "> element"
-	If InStr(tpl, "<code event=") = 0 Then Error 16023, "Unexpected DXL for " & els(i).ElName & _
-	": the exported template has no <code event=...> blocks, so it cannot be updated safely through DXL. Update this element by paste in Designer"
 
 	' remove note identity (the importer matches by type and name) and, for a sibling, its name/alias/comment
 	tpl = BRU_RemoveElement(tpl, "noteinfo")

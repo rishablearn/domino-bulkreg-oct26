@@ -982,7 +982,7 @@ h3("B17b.2a Existing bulkreg.nsf (built by hand or with an older release)");
 p("Keep it: all configuration is in bulkreg.ini, and bulkreg.nsf holds only code and its welcome page (the last-used ini path is in notes.ini). Run B17b.3 against it. The jump database then:");
 ul(
   "matches every element by name **ignoring case, extra blanks and any alias** (`BulkReg\\01 -  Preflight Check|pf` is agent 01) and replaces it **in place** – no duplicates in the Actions menu;",
-  "creates the libraries and agents the database does not have yet (for example 12–15 on a 4.5 database);",
+  "creates the libraries and agents the database does not have yet (for example 12–15 on a 4.5 database), and fills an element that exists but holds no code (empty, or never saved after a compile error) using a sibling's DXL as template;",
   "sets every agent to **Action menu selection / Target None**, copied from its own agent – this also repairs agents saved with Designer's default target *All selected documents*;",
   "accepts a database that has `BulkReg\\…` agents but no BulkRegCommon library, after you confirm it;",
   "after the import, lists agents in the BulkReg menu that are **not in the kit** (retired or renamed, e.g. `BulkReg\\07 - Create Mail Files`) and removes them **only if you answer Yes**; they stay in the design backup;",

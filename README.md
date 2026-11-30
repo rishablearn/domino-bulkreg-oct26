@@ -226,6 +226,7 @@ The jump database only changes when `lotusscript\jump\` changes (then repeat ste
 
 **Existing bulkreg.nsf, built by hand or with an older release:** just run CHECK and UPDATE against it.
 - Elements are matched by name **ignoring case, extra blanks and any alias** (`BulkReg\01 -  Preflight Check|pf` is agent 01) and replaced **in place**, so no duplicates appear in the Actions menu. Missing libraries and agents (for example 12–15 on a 4.5 database) are created.
+- An element that exists but holds **no code** (empty, or never saved after a compile error) is replaced too, with a sibling's DXL as the template.
 - Every agent's trigger and target are set to **Action menu selection / Target None**, copied from the jump database's own agent. This also repairs agents saved with Designer's default target *All selected documents*.
 - A database that has `BulkReg\…` agents but no `BulkRegCommon` library (an older naming) is accepted after you confirm it.
 - After the import, agents in the BulkReg menu that are **not in the kit** (retired or renamed in an older release, e.g. `BulkReg\07 - Create Mail Files`) are listed; they are removed **only if you answer Yes** and stay in the design backup.
