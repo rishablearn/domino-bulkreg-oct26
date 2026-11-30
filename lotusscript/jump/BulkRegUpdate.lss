@@ -810,21 +810,21 @@ End Function
 
 ' Imports every element in order (libraries first). Returns "" when all worked, else the problem.
 Function BRU_ImportAll(db As NotesDatabase, els() As BRUElem, n As Integer, label As String) As String
-	Dim i As Integer, imp As NotesDXLImporter, lg As String, em As String, dxl As String
+	Dim i As Integer, dxlImp As NotesDXLImporter, lg As String, em As String, dxl As String
 	For i = 0 To n - 1
 		dxl = els(i).Dxl
 		On Error GoTo ImpErr
-		Set imp = gUS.CreateDXLImporter()
-		imp.DesignImportOption = BRU_IMPORT_REPLACE_ELSE_CREATE
-		imp.CompileLotusScript = True
-		imp.ReplicaRequiredForReplaceOrUpdate = False
-		imp.ExitOnFirstFatalError = True
-		Call imp.Import(dxl, db)
-		lg = imp.Log
+		Set dxlImp = gUS.CreateDXLImporter()
+		dxlImp.DesignImportOption = BRU_IMPORT_REPLACE_ELSE_CREATE
+		dxlImp.CompileLotusScript = True
+		dxlImp.ReplicaRequiredForReplaceOrUpdate = False
+		dxlImp.ExitOnFirstFatalError = True
+		Call dxlImp.Import(dxl, db)
+		lg = dxlImp.Log
 		On Error GoTo 0
 		Call BRU_WriteFile(gUDir & label & "_" & Format$(i + 1, "00") & "_" & BRU_SafeName(els(i).ElName) & "_log.xml", lg)
-		If imp.ImportedNoteCount <> 1 Then
-			BRU_ImportAll = label & ": " & els(i).ElName & " - " & imp.ImportedNoteCount & " notes imported instead of 1 (see the log file)"
+		If dxlImp.ImportedNoteCount <> 1 Then
+			BRU_ImportAll = label & ": " & els(i).ElName & " - " & dxlImp.ImportedNoteCount & " notes imported instead of 1 (see the log file)"
 			Exit Function
 		End If
 		If BRU_LogHasError(lg) Then
@@ -832,13 +832,13 @@ Function BRU_ImportAll(db As NotesDatabase, els() As BRUElem, n As Integer, labe
 			Exit Function
 		End If
 		Call BRU_Log(label & " imported " & els(i).Kind & " " & els(i).ElName)
-		Set imp = Nothing
+		Set dxlImp = Nothing
 	Next
 	Exit Function
 ImpErr:
 	em = Error$ & " (err " & Err & ")"
 	On Error Resume Next
-	lg = imp.Log
+	lg = dxlImp.Log
 	Call BRU_WriteFile(gUDir & label & "_" & Format$(i + 1, "00") & "_" & BRU_SafeName(els(i).ElName) & "_log.xml", lg)
 	em = label & ": " & els(i).Kind & " " & els(i).ElName & " - import failed: " & em & " (log written; a LotusScript compile error is reported here too)"
 	BRU_ImportAll = em
