@@ -335,7 +335,7 @@ tbl(["Item", "Where", "Created in"], [
   ["Security Settings document (assigns the vault, password rules)", "names.nsf > Settings", "B7"],
   ["Policy that assigns the vault: explicit (one per vault or region) or organizational", "names.nsf > Policies", "B8"],
   ["Working folders", "`C:\\BulkReg\\` on the admin workstation", "B9"],
-  ["The BulkReg kit (code, templates, docs)", "`C:\\BulkReg-kit\\`", "B10"],
+  ["The BulkReg kit (code, templates, docs)", "`C:\\BulkReg\\kit\\`", "B10"],
   ["Configuration: bulkreg.ini (incl. the mail cluster list), server_mapping.csv", "`C:\\BulkReg\\config\\`", "B11, B12"],
   ["Numbered mail folders and replica rights on every mail cluster member", "Domino data directory and Server documents", "B4"],
   ["Tool database bulkreg.nsf", "Local Notes data directory", "B13, B14"],
@@ -601,22 +601,30 @@ done("The six folders exist, and batches, ids, secure and cert list only Adminis
 
 // ---------- B10
 h2("B10 Put the BulkReg kit on the workstation");
-meta("Domino administrator", "Admin workstation", "creates C:\\BulkReg-kit");
-p("The **kit** (code, templates, documentation) lives in `C:\\BulkReg-kit`. It is kept separate from the working folder `C:\\BulkReg` so that data never ends up in Git.");
+meta("Domino administrator", "Admin workstation", "creates C:\\BulkReg\\kit");
+p("The **kit** (code, templates, documentation) lives in `C:\\BulkReg\\kit`. Only Git (or you, from a ZIP) writes there: your configuration, batches, IDs and logs live in the other folders under `C:\\BulkReg` (B9), never inside the kit, so they cannot end up in Git. The jump database (B17b) and the sync script read the kit from this folder.");
 h3("Option 1 – from the GitHub repository (Git for Windows installed)");
 ol(
   "Open PowerShell (normal, not elevated).",
-  "Type `git clone https://github.com/<org-or-user>/<repo>.git C:\\BulkReg-kit` and press Enter. *Result:* `Cloning into 'C:\\BulkReg-kit'... done.`"
+  "Type `git clone https://github.com/<org-or-user>/<repo>.git C:\\BulkReg\\kit` and press Enter. *Result:* `Cloning into 'C:\\BulkReg\\kit'... done.`"
 );
 h3("Option 2 – from a ZIP or a share");
 ol(
-  "Copy the kit folder to `C:\\BulkReg-kit`.",
-  "Check that it contains the folders `config`, `lotusscript`, `scripts`, `tools` and `docs`."
+  "Copy the kit folder to `C:\\BulkReg\\kit`.",
+  "Check that `C:\\BulkReg\\kit\\VERSION` exists (not `C:\\BulkReg\\kit\\<repo>-main\\VERSION`: rename the extracted folder) and that it contains the folders `config`, `lotusscript`, `scripts` and `tools`. Without Git the sync script cannot update the kit: use a new ZIP for each release."
 );
 p("Then copy the two templates into the working folder:");
-code(`Copy-Item C:\\BulkReg-kit\\config\\bulkreg.ini        C:\\BulkReg\\config\\
-Copy-Item C:\\BulkReg-kit\\config\\server_mapping.csv C:\\BulkReg\\config\\`);
-done("`C:\\BulkReg-kit\\lotusscript` contains 8 .lss files (2 libraries, 6 agents), and `C:\\BulkReg\\config` contains bulkreg.ini and server_mapping.csv.");
+code(`Copy-Item C:\\BulkReg\\kit\\config\\bulkreg.ini        C:\\BulkReg\\config\\
+Copy-Item C:\\BulkReg\\kit\\config\\server_mapping.csv C:\\BulkReg\\config\\`);
+done("`C:\\BulkReg\\kit\\VERSION` exists, `C:\\BulkReg\\kit\\lotusscript` contains the libraries (BulkReg*.lss), the agents (Agent*.lss) and the folder `jump` (the jump database code), and `C:\\BulkReg\\config` contains bulkreg.ini and server_mapping.csv.");
+tbl(["Kit file", "Goes to", "How"], [
+  ["`lotusscript\\jump\\BulkRegUpdate.lss`", "Library BulkRegUpdate in BulkReg_Update.nsf", "Pasted by you, once (B17b.1)"],
+  ["`lotusscript\\jump\\JumpAgent_UpdateFromKit.lss`", "Agent BulkReg Update\\Update from kit in BulkReg_Update.nsf", "Pasted by you, once (B17b.1)"],
+  ["`lotusscript\\BulkReg*.lss`, `lotusscript\\Agent*.lss`", "Libraries and agents in bulkreg.nsf", "Never pasted (from 4.7.0): the jump database reads them from `C:\\BulkReg\\kit\\lotusscript` and imports them (B17b)"],
+  ["`config\\bulkreg.ini`, `config\\server_mapping.csv`", "`C:\\BulkReg\\config\\`", "Copied once (above, or by bulkreg.cmd Init); later only new keys, by the jump database"],
+  ["`scripts\\linux\\bulkreg_list_mailfiles.sh`", "Each RHEL mail server", "Copied by you (scp / WinSCP), chmod 755"],
+  ["`scripts\\windows\\*`", "Stays in the kit", "Run from `C:\\BulkReg\\kit\\scripts\\windows`"],
+], [3300, 3000, 3060]);
 
 // ---------- B11
 h2("B11 Fill in bulkreg.ini");
@@ -899,7 +907,7 @@ ol(
 h2("B17 Create the two script libraries");
 meta("Domino administrator", "Domino Designer", "adds 2 script libraries to bulkreg.nsf");
 p("All BulkReg code lives in **two script libraries**. The six agents (B18) contain only one line that calls the library, so they never change between releases.");
-tbl(["Library (type the name exactly)", "Source file in C:\\BulkReg-kit\\lotusscript", "Contains"], [
+tbl(["Library (type the name exactly)", "Source file in C:\\BulkReg\\kit\\lotusscript", "Contains"], [
   ["`BulkRegCommon`", "BulkRegCommon.lss", "Shared functions: configuration, mapping, mail files, cluster replicas, logging, audit, batch files"],
   ["`BulkRegAgents`", "BulkRegAgents.lss", "The code of the six agents: BR_RunSetupLog, BR_RunPreflight, BR_RunBuildBatch, BR_RunRegisterBatch, BR_RunVerify, BR_RunExport and (optional agent 07) BR_RunCreateMailFiles. It uses BulkRegCommon."],
 ], [2400, 2600, 4360]);
@@ -954,7 +962,7 @@ ol(
   "Open the database in **Domino Designer**. Under **Code**, double-click **Script Libraries** > **New LotusScript Library**, name it exactly `BulkRegUpdate`, click **OK**.",
   "Open `C:\\BulkReg\\kit\\lotusscript\\jump\\BulkRegUpdate.lss` in Notepad (Ctrl+A, Ctrl+C). In Designer click in the editor, **Ctrl+A**, **Ctrl+V**, **Ctrl+S**. *Result:* no error dialog; the outline shows BRU_Run and the other BRU_… functions.",
   "Under **Code > Agents** click **New Agent**. Name: `BulkReg Update\\Update from kit`. Type **LotusScript**. Set **Shared**, **Runtime: On event > Action menu selection**, **Target: None**.",
-  "Paste the whole `lotusscript\\jump\\JumpAgent_UpdateFromKit.lss` into the editor (Ctrl+A, Ctrl+V), **Ctrl+S**.",
+  "Open `C:\\BulkReg\\kit\\lotusscript\\jump\\JumpAgent_UpdateFromKit.lss` in Notepad (Ctrl+A, Ctrl+C). In Designer click in the agent's editor, **Ctrl+A**, **Ctrl+V**, **Ctrl+S**.",
   "Sign the database with your admin ID (**File > Application > Properties** is not enough: use the Domino Administrator **Files** tab > select BulkReg_Update.nsf > **Tools > Database > Sign**, all design elements)."
 );
 done("BulkReg_Update.nsf opens, and **Actions > BulkReg Update > Update from kit** is in its menu.");
@@ -1228,7 +1236,7 @@ meta("Domino administrator", "Admin workstation", "**deletes temporary secrets**
 ol(
   "Open `C:\\BulkReg\\secure\\BulkReg_InitialPasswords_<batch>_<run>.csv`. Deliver each user's initial password through your approved secure channel. Users must change it at first use (B7).",
   "Only after C7 shows IN_VAULT for these users: delete the password file and the ID files of the batch.",
-  "With the helper: `C:\\BulkReg-kit\\scripts\\windows\\bulkreg.cmd PurgeSecrets -IncludeIds` lists the files; add `-Yes` to delete them.",
+  "With the helper: `C:\\BulkReg\\kit\\scripts\\windows\\bulkreg.cmd PurgeSecrets -IncludeIds` lists the files; add `-Yes` to delete them.",
   "Manually: delete `C:\\BulkReg\\secure\\BulkReg_InitialPasswords_*.csv` and `C:\\BulkReg\\ids\\*.id`, then empty the Recycle Bin.",
   "Attach `BATCH-<id>_results.csv` and `_verify_*.csv` to the change ticket.",
   "Check that bulkreg.ini has `DryRun=1`."
@@ -1476,7 +1484,7 @@ tbl(["Result", "Meaning", "Action"], [
   ["SKIPPED_NO_INET", "No Internet address: left out of the batch (Build), not registered (Register), flagged in log view 7", "Add the address in AD; the next batch picks the user up"],
   ["UNREGISTERED / NOT_FOUND", "Verify: no ID yet / document missing", "Next batch / investigate"],
 ], [2900, 3800, 2660]);
-p("To read the results, open any audit or results CSV in `C:\\BulkReg-kit\\tools\\BulkReg_AuditViewer.html` (offline), in Excel (as text), or with `bulkreg.cmd Status <file>`.");
+p("To read the results, open any audit or results CSV in `C:\\BulkReg\\kit\\tools\\BulkReg_AuditViewer.html` (offline), in Excel (as text), or with `bulkreg.cmd Status <file>`.");
 
 h2("D4a Log database views");
 p("Agent 00 (B20a) creates these views in bulkreg_log.nsf, in the view folder **BulkReg**; view 1 opens by default. Every group has a **twistie**: click it to open or close the group, or use **View > Expand All / Collapse All** (Ctrl + / Ctrl -). Newest dates and batches are at the top.");
@@ -1493,7 +1501,7 @@ tbl(["View", "Shows", "Grouped by", "Use it to"], [
 p("Every document can be opened (form **BRLogEntry**) and shows all its fields. Documents are written as: **Run** (one per run, closed at the end with status and summary), **Entry** (one per log line) and **Audit** (one per user and action, with the same columns as the audit CSV).");
 
 h2("D5 PowerShell helper (optional)");
-p("Run it from `C:\\BulkReg-kit\\scripts\\windows\\`. Registration does not need it.");
+p("Run it from `C:\\BulkReg\\kit\\scripts\\windows\\`. Registration does not need it.");
 tbl(["Command", "Does"], [
   ["`bulkreg.cmd Init` (elevated)", "Creates the C:\\BulkReg folders, restricts access, copies the templates (B9, B10)"],
   ["`bulkreg.cmd Check`", "Flags placeholders, a missing certifier, loose permissions, and whether the client is running"],
@@ -1691,7 +1699,7 @@ git pull --rebase
 git push
 
 # on the admin workstation: get updates
-cd C:\\BulkReg-kit
+cd C:\\BulkReg\\kit
 git pull`);
 warn("Never copy anything from `C:\\BulkReg` (configs with real values, batch files, ID files, passwords, logs) into the kit repository. `.gitignore` blocks the usual file names, but treat it as a safety net only.");
 

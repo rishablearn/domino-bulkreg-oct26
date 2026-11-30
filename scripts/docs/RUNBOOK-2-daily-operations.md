@@ -130,11 +130,13 @@ Every release is installed into `bulkreg.nsf` by the **jump database** `BulkReg_
 
 **U0. Once: create the jump database**
 
+The kit must be in `C:\BulkReg\kit` (a Git clone; README section 4.1). The jump database reads all code from there; only the two jump files below are pasted.
+
 | # | Do | OK when |
 |---|---|---|
 | U0.1 | File > Application > New: `BulkReg_Update.nsf`, **local**, template *-Blank-*. ACL: your admin ID **Manager**, -Default- **No Access**. | Database exists |
-| U0.2 | Designer > Code > Script Libraries > New LotusScript Library **`BulkRegUpdate`**: Ctrl+A, paste the whole `lotusscript\jump\BulkRegUpdate.lss`, Ctrl+S. | Saved without errors |
-| U0.3 | New agent **`BulkReg Update\Update from kit`**: Shared, LotusScript, *On event > Action menu selection*, Target *None*. Paste `lotusscript\jump\JumpAgent_UpdateFromKit.lss`, Ctrl+S. | Saved without errors |
+| U0.2 | Open `BulkReg_Update.nsf` in Designer > Code > Script Libraries > New LotusScript Library **`BulkRegUpdate`**. Open `C:\BulkReg\kit\lotusscript\jump\BulkRegUpdate.lss` in Notepad (Ctrl+A, Ctrl+C), click in the Designer editor, Ctrl+A, Ctrl+V, Ctrl+S. | Saved without errors |
+| U0.3 | New agent **`BulkReg Update\Update from kit`**: Shared, LotusScript, *On event > Action menu selection*, Target *None*. Paste `C:\BulkReg\kit\lotusscript\jump\JumpAgent_UpdateFromKit.lss` the same way, Ctrl+S. | Saved without errors |
 | U0.4 | Sign the database with your admin ID (the one that signs `bulkreg.nsf`). | Signed |
 | U0.5 | First install only (if you already have a `bulkreg.nsf` with BulkReg agents, keep it and skip this step): create an **empty** local `bulkreg.nsf` (template *-Blank-*, locally encrypted, only your admin ID in the ACL). Add no code: U3–U8 install everything and ask you to confirm the **first install**. | Empty database exists |
 

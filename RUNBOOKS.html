@@ -1302,6 +1302,7 @@ footer{color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);padd
 <h3 id="u-new-kit-release-update-with-the-jump-database">U. New kit release: update with the jump database</h3>
 <p>Every release is installed into <code>bulkreg.nsf</code> by the <strong>jump database</strong> <code>BulkReg_Update.nsf</code>: it imports every library and agent of the kit through <strong>DXL</strong>, compiles and signs them, and adds the new keys to your <code>bulkreg.ini</code> without changing your values. No pasting in Designer. Every run is recorded in the <strong>audit database</strong> (<code>bulkreg_log.nsf</code>). Do this on a quiet day, never in the middle of a batch or a repair (Runbook 1).</p>
 <p><strong>U0. Once: create the jump database</strong></p>
+<p>The kit must be in <code>C:\BulkReg\kit</code> (a Git clone; README section 4.1). The jump database reads all code from there; only the two jump files below are pasted.</p>
 <div class="tw"><table>
 <thead>
 <tr>
@@ -1318,12 +1319,12 @@ footer{color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);padd
 </tr>
 <tr>
 <td>U0.2</td>
-<td>Designer &gt; Code &gt; Script Libraries &gt; New LotusScript Library <strong><code>BulkRegUpdate</code></strong>: Ctrl+A, paste the whole <code>lotusscript\jump\BulkRegUpdate.lss</code>, Ctrl+S.</td>
+<td>Open <code>BulkReg_Update.nsf</code> in Designer &gt; Code &gt; Script Libraries &gt; New LotusScript Library <strong><code>BulkRegUpdate</code></strong>. Open <code>C:\BulkReg\kit\lotusscript\jump\BulkRegUpdate.lss</code> in Notepad (Ctrl+A, Ctrl+C), click in the Designer editor, Ctrl+A, Ctrl+V, Ctrl+S.</td>
 <td>Saved without errors</td>
 </tr>
 <tr>
 <td>U0.3</td>
-<td>New agent <strong><code>BulkReg Update\Update from kit</code></strong>: Shared, LotusScript, <em>On event &gt; Action menu selection</em>, Target <em>None</em>. Paste <code>lotusscript\jump\JumpAgent_UpdateFromKit.lss</code>, Ctrl+S.</td>
+<td>New agent <strong><code>BulkReg Update\Update from kit</code></strong>: Shared, LotusScript, <em>On event &gt; Action menu selection</em>, Target <em>None</em>. Paste <code>C:\BulkReg\kit\lotusscript\jump\JumpAgent_UpdateFromKit.lss</code> the same way, Ctrl+S.</td>
 <td>Saved without errors</td>
 </tr>
 <tr>

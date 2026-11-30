@@ -84,8 +84,8 @@ Click-by-click detail for every step: `archive/docs/html/BulkReg_Admin_Guide.htm
 |---|---|---|
 | 1 | **Prerequisites:** admin ID with Editor + roles in the Domino Directory; Registration Authority on the CA (or certifier ID); ID Vault and a Security Settings + policy that assigns it; AdminP allowed to create replicas on all cluster members; backups of `names.nsf` | Confirmed in the change ticket |
 | 2 | **Mail folders:** create `mail1 … mailN` (one per 1,000 users) directly under the data directory on **every** cluster member (e.g. `/local/notesdata/mail1`, owned by the Domino OS user) | Folders exist on all 4 servers |
-| 3 | **Workstation folders:** copy the kit to `C:\BulkReg\kit`, then `scripts\windows\bulkreg.cmd Init` (creates and restricts `C:\BulkReg\{config,batches,ids,secure,audit,cert}`) | Folders restricted |
-| 4 | **Configure:** copy `config\bulkreg.ini` and `config\server_mapping.csv` to `C:\BulkReg\config\` and fill them (section 5). `bulkreg.cmd Check` | No `<PLACEHOLDER>`, `DryRun=1` |
+| 3 | **Get the kit and the working folders:** put the kit in `C:\BulkReg\kit` (section 4.1), then in an **elevated** PowerShell run `C:\BulkReg\kit\scripts\windows\bulkreg.cmd Init`: it creates and restricts `C:\BulkReg\{config,batches,ids,secure,audit,cert}` and copies the two config templates to `C:\BulkReg\config\` | `C:\BulkReg\kit\VERSION` exists; folders restricted |
+| 4 | **Configure:** edit `C:\BulkReg\config\bulkreg.ini` and `C:\BulkReg\config\server_mapping.csv` (copied there by Init; section 5). Never edit the copies in the kit folder. `bulkreg.cmd Check` | No `<PLACEHOLDER>`, `DryRun=1` |
 | 5 | **Log database:** create `bulkreg_log.nsf` (template -Blank-) on a server; operators get Author + Create documents, no Delete. Set `LogServer` / `LogDb` | Opens from the workstation |
 | 6 | **Tool database:** create an **empty** `bulkreg.nsf` **locally** on the workstation (File > Application > New, template *-Blank-*), locally encrypted, only your admin ID in the ACL. Do not add any code to it | Exists, empty |
 | 7 | **Jump database (once):** create `BulkReg_Update.nsf` as in section 6.1. This is the **only** code you ever paste: its own library and agent | Exists, signed |
@@ -94,6 +94,40 @@ Click-by-click detail for every step: `archive/docs/html/BulkReg_Admin_Guide.htm
 | 10 | **Pilot:** follow `RUNBOOKS.html`, Runbook 2, step R0 (2 test users, whole sequence) | Both users `REGISTERED`, `IN_VAULT`, `MAILFILE_OK`, `REPLICAS_OK` |
 
 After the pilot, daily work follows `RUNBOOKS.html`.
+
+### 4.1 Where everything goes
+
+**Get the kit onto the Windows workstation (once)**, into `C:\BulkReg\kit`:
+
+- **With Git for Windows (recommended, needed for the sync script later):** in PowerShell (normal, not elevated):
+  ```
+  git clone https://github.com/<org-or-user>/<repo>.git C:\BulkReg\kit
+  ```
+  Use your repository's URL (on the Mac: `git remote -v`). Afterwards `C:\BulkReg\kit\VERSION` must exist.
+- **Without Git:** on GitHub, *Code > Download ZIP*, extract it and rename the extracted folder so that `C:\BulkReg\kit\VERSION` exists (not `C:\BulkReg\kit\<repo>-main\VERSION`). The sync script then cannot update it: download a new ZIP for each release.
+
+| Folder / file | What it is | Who writes it |
+|---|---|---|
+| `C:\BulkReg\kit\` | The kit: code (`lotusscript\`), templates (`config\`), scripts, `README.md`, `RUNBOOKS.html` | Git / the sync script only. Never edit or keep data here |
+| `C:\BulkReg\config\bulkreg.ini`, `server_mapping.csv` | **Your live configuration** (all settings) | You; Init copies the templates once; the jump database adds new keys |
+| `C:\BulkReg\batches\`, `ids\`, `secure\`, `cert\` | Batch files, ID files, initial passwords, certifier | The agents (restricted folders) |
+| `C:\BulkReg\audit\`, `reconcile\`, `update\`, `maillists\` | Run folders, reports, jump database runs, mail-file lists from the servers | The agents, the jump database, you |
+| `bulkreg.nsf` (local Notes data directory) | The tool database: code only | The jump database (from `C:\BulkReg\kit\lotusscript\*.lss`) |
+| `BulkReg_Update.nsf` (local Notes data directory) | The jump database | You, once (section 6.1) |
+| `bulkreg_log.nsf` (on a server) | The audit database | The agents and the jump database |
+
+**Which code goes where**
+
+| Kit file | Goes to | How |
+|---|---|---|
+| `C:\BulkReg\kit\lotusscript\jump\BulkRegUpdate.lss` | Library **`BulkRegUpdate`** in `BulkReg_Update.nsf` | Pasted by you, once (6.1 step 2) |
+| `C:\BulkReg\kit\lotusscript\jump\JumpAgent_UpdateFromKit.lss` | Agent **`BulkReg Update\Update from kit`** in `BulkReg_Update.nsf` | Pasted by you, once (6.1 step 3) |
+| `C:\BulkReg\kit\lotusscript\BulkReg*.lss`, `Agent*.lss` | Libraries and agents in `bulkreg.nsf` | **Never pasted**: the jump database reads them from the kit folder you give it and imports them |
+| `C:\BulkReg\kit\config\bulkreg.ini`, `server_mapping.csv` | `C:\BulkReg\config\` | Copied once by `bulkreg.cmd Init`; later only new keys, by the jump database |
+| `C:\BulkReg\kit\scripts\linux\bulkreg_list_mailfiles.sh` | Each RHEL mail server (any folder, e.g. the Domino user's home) | Copied by you (scp/WinSCP), `chmod 755` (Runbook 1, A6) |
+| `C:\BulkReg\kit\scripts\windows\*` | Stays in the kit | Run from there (`bulkreg.cmd`, sync, cluster report) |
+
+**How to paste a `.lss` file:** open it in **Notepad**, Ctrl+A, Ctrl+C. In Designer click inside the LotusScript editor, Ctrl+A, Ctrl+V, Ctrl+S. Designer puts Options, Declarations and every Sub/Function in place by itself.
 
 **Already have a `bulkreg.nsf`** (built by hand with an earlier release, agents and libraries already in it)? Skip step 6 and keep it: step 7 (jump database), then step 8 updates it in place. All configuration is in `bulkreg.ini`, and the database holds only code and its welcome page, so nothing else is lost (the last-used ini path is kept in `notes.ini`). See section 6.2, "Existing bulkreg.nsf".
 
@@ -171,8 +205,8 @@ Every release is installed by one agent in a small separate database, **BulkReg_
 | # | Do |
 |---|---|
 | 1 | File > Application > New: `BulkReg_Update.nsf`, **local**, template *-Blank-*. ACL: your admin ID **Manager**, -Default- **No Access**. |
-| 2 | Designer > Code > Script Libraries > New LotusScript Library, name **`BulkRegUpdate`**: Ctrl+A, paste the whole `lotusscript\jump\BulkRegUpdate.lss`, Ctrl+S. |
-| 3 | New agent **`BulkReg Update\Update from kit`**: Shared, LotusScript, *On event > Action menu selection*, Target *None*. Paste `lotusscript\jump\JumpAgent_UpdateFromKit.lss`, Ctrl+S. |
+| 2 | Open `BulkReg_Update.nsf` in **Domino Designer**. Code > Script Libraries > **New LotusScript Library**, name **`BulkRegUpdate`**. Open `C:\BulkReg\kit\lotusscript\jump\BulkRegUpdate.lss` in Notepad, Ctrl+A, Ctrl+C; in Designer click in the editor, Ctrl+A, Ctrl+V, Ctrl+S. |
+| 3 | Code > Agents > **New Agent**, name **`BulkReg Update\Update from kit`**: Shared, LotusScript, *On event > Action menu selection*, Target *None*. Paste `C:\BulkReg\kit\lotusscript\jump\JumpAgent_UpdateFromKit.lss` the same way, Ctrl+S. |
 | 4 | Sign the database with your admin ID (the ID that also signs `bulkreg.nsf`). |
 
 The jump database only changes when `lotusscript\jump\` changes (then repeat steps 2–4). Its library and agent are also the DXL templates for a first install, so keep their names and the agent settings (Shared, Action menu selection, Target None) exactly as above.
