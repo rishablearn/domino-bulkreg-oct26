@@ -529,7 +529,7 @@ End Function
 ' DXL of the first element of the same kind that HAS code: another kit element in db (libraries: BulkRegCommon first),
 ' else this update database's own library / agent. Raises an error when none is found.
 Function BRU_SiblingTemplate(db As NotesDatabase, els() As BRUElem, n As Integer, i As Integer) As String
-	Dim j As Integer, t As String, jm List As String, k As String, jdb As NotesDatabase
+	Dim j As Integer, t As String, jm List As String, k As String, jdb As NotesDatabase, nRej As Integer
 	For j = 0 To n - 1
 		If j <> i And els(j).Kind = els(i).Kind And els(j).NoteID <> "" Then
 			t = BRU_ExportNote(db, els(j).NoteID)
@@ -537,6 +537,10 @@ Function BRU_SiblingTemplate(db As NotesDatabase, els() As BRUElem, n As Integer
 				Call BRU_Log(LCase$(els(i).Kind) & " " & els(i).ElName & ": DXL template = " & els(j).ElName)
 				BRU_SiblingTemplate = t
 				Exit Function
+			End If
+			If nRej < 2 Then
+				Call BRU_Log("template candidate " & els(j).ElName & " has no <code event=...>: " & BRU_SaveRejected("CANDIDATE_" & els(j).ElName, t))
+				nRej = nRej + 1
 			End If
 		End If
 	Next
@@ -550,9 +554,13 @@ Function BRU_SiblingTemplate(db As NotesDatabase, els() As BRUElem, n As Integer
 			BRU_SiblingTemplate = t
 			Exit Function
 		End If
+		Call BRU_Log("this update database's " & BR_UIIf(els(i).Kind = "LIB", BRU_JUMP_LIB, BRU_JUMP_AGENT) & " has no <code event=...>: " & BRU_SaveRejected("JUMP_" & els(i).Kind, t))
+	Else
+		Call BRU_Log("this update database has no element named '" & BR_UIIf(els(i).Kind = "LIB", BRU_JUMP_LIB, BRU_JUMP_AGENT) & "' (names found: " & BRU_ListTags(jm) & ")")
 	End If
-	Error 16021, "No DXL template for the " & LCase$(els(i).Kind) & " " & els(i).ElName & ": no other " & LCase$(els(i).Kind) & _
-	" in bulkreg.nsf has code, and this update database's own '" & BR_UIIf(els(i).Kind = "LIB", BRU_JUMP_LIB, BRU_JUMP_AGENT) & "' is missing or empty (README section 6.1)"
+	Error 16021, "No DXL template for the " & LCase$(els(i).Kind) & " " & els(i).ElName & ": none of the checked " & LCase$(els(i).Kind) & _
+	"s had <code event=...> blocks in its DXL. Nothing was changed. The checked DXL is saved as REJECTED_*.xml in " & gUDir & _
+	" - send the report and the first 40 lines of one REJECTED file"
 End Function
 
 ' True when db has no script library and no agent at all (a new, empty bulkreg.nsf)
@@ -561,6 +569,14 @@ Function BRU_IsEmptyDesign(db As NotesDatabase) As Boolean
 	Call BRU_TitleMap(db, True, libs)
 	Call BRU_TitleMap(db, False, ags)
 	BRU_IsEmptyDesign = (BRU_ListN(libs) = 0 And BRU_ListN(ags) = 0)
+End Function
+
+Function BRU_ListTags(m List As String) As String
+	Dim s As String
+	ForAll x In m
+		s = s & BR_UIIf(s <> "", "; ", "") & ListTag(x)
+	End ForAll
+	BRU_ListTags = s
 End Function
 
 Function BRU_ListN(m List As String) As Long
@@ -607,13 +623,77 @@ ErrH:
 End Function
 
 ' ---------- DXL ----------
+' DXL of one design note. First as a document; if that has no <code event=...> blocks (seen for agents), again
+' through a note collection holding only this note (the usual way to export design elements) and the element is
+' taken out of the <database> wrapper. Returns whichever has code blocks, else the first result.
 Function BRU_ExportNote(db As NotesDatabase, nid As String) As String
-	Dim ex As NotesDXLExporter, d As NotesDocument
+	Dim ex As NotesDXLExporter, ex2 As NotesDXLExporter, d As NotesDocument, nc As NotesNoteCollection, x As String, y As String
 	Set d = db.GetDocumentByID(nid)
 	If d Is Nothing Then Error 16020, "Design note " & nid & " not found"
 	Set ex = gUS.CreateDXLExporter()
 	ex.OutputDOCTYPE = False
-	BRU_ExportNote = ex.Export(d)
+	x = ex.Export(d)
+	BRU_ExportNote = x
+	If InStr(x, "<code event=") > 0 Then Exit Function
+	On Error Resume Next
+	Set nc = db.CreateNoteCollection(False)
+	Call nc.Add(nid)
+	Set ex2 = gUS.CreateDXLExporter()
+	ex2.OutputDOCTYPE = False
+	y = ex2.Export(nc)
+	If Err <> 0 Then
+		Call BRU_Log("note " & nid & ": export through a note collection failed: " & Error$ & " (err " & Err & ")")
+		y = ""
+		Err = 0
+	End If
+	On Error GoTo 0
+	y = BRU_InnerDesign(y)
+	If InStr(y, "<code event=") > 0 Then
+		Call BRU_Log("note " & nid & ": code blocks found only in the note-collection export; that DXL is used")
+		BRU_ExportNote = y
+	End If
+End Function
+
+' The first <agent ...>...</agent> or <scriptlibrary ...>...</scriptlibrary> of a database export, with the DXL
+' namespace on it (inside <database> it is inherited, alone it must be stated). "" when there is none.
+Function BRU_InnerDesign(x As String) As String
+	Dim ps As Long, pe As Long, tg As String, t As String, pc As Long
+	If x = "" Then Exit Function
+	If BRU_ElementSpan(x, "agent", ps, pe) Then
+		tg = "agent"
+	ElseIf BRU_ElementSpan(x, "scriptlibrary", ps, pe) Then
+		tg = "scriptlibrary"
+	Else
+		Exit Function
+	End If
+	t = Mid$(x, ps, pe - ps)
+	pc = InStr(t, ">")
+	If InStr(Left$(t, pc), "xmlns=") = 0 Then t = "<" & tg & " xmlns='http://www.lotus.com/dxl'" & Mid$(t, Len(tg) + 2)
+	BRU_InnerDesign = "<?xml version='1.0' encoding='utf-8'?>" & Chr$(10) & t
+End Function
+
+' Keeps a DXL that was checked and rejected, for diagnosis. Returns a short description for the report.
+Function BRU_SaveRejected(label As String, x As String) As String
+	Dim f As String, p As Long, q As Long, tags As String, nm As String, c As Integer
+	f = gUDir & "REJECTED_" & BRU_SafeName(label) & ".xml"
+	Call BRU_WriteFile(f, x)
+	' the element names it contains, e.g. agent, noteinfo, trigger, item ... (first 20 different ones)
+	p = InStr(x, "<")
+	Do While p > 0 And c < 20
+		q = p + 1
+		Do While q <= Len(x)
+			If InStr(" />" & Chr$(10) & Chr$(13) & Chr$(9), Mid$(x, q, 1)) > 0 Then Exit Do
+			q = q + 1
+		Loop
+		nm = Mid$(x, p + 1, q - p - 1)
+		If nm <> "" And Left$(nm, 1) <> "/" And Left$(nm, 1) <> "?" And Left$(nm, 1) <> "!" Then
+			If InStr(" " & tags & " ", " " & nm & " ") = 0 Then
+				tags = tags & BR_UIIf(tags <> "", " ", "") & nm: c = c + 1
+			End If
+		End If
+		p = InStr(q, x, "<")
+	Loop
+	BRU_SaveRejected = f & " (" & Len(x) & " characters; elements: " & tags & ")"
 End Function
 
 ' DXL for element i: its own exported DXL (or a sibling's) with the <code> blocks replaced by the kit source
@@ -628,7 +708,8 @@ Function BRU_BuildDxl(db As NotesDatabase, els() As BRUElem, n As Integer, i As 
 		tpl = BRU_ExportNote(db, nid)
 		If InStr(tpl, "<code event=") = 0 Then
 			Call BRU_Log("WARNING: " & LCase$(els(i).Kind) & " " & els(i).ElName & " exists in bulkreg.nsf but holds no code " & _
-			"(empty, or not saved after a compile error): it is replaced, with a sibling's DXL as template")
+			"(empty, or not saved after a compile error): it is replaced, with a sibling's DXL as template. Its DXL: " & _
+			BRU_SaveRejected(els(i).Kind & "_" & els(i).ElName, tpl))
 			tpl = ""
 		End If
 	End If
