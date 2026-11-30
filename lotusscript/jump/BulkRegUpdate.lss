@@ -14,11 +14,13 @@
 ' WHAT "UPDATE" DOES, IN THIS ORDER (it stops at the first problem; bulkreg.nsf is only touched after the scratch test passed):
 '   1. Reads the kit: <kit>\VERSION, <kit>\lotusscript\BulkReg*.lss (libraries) and Agent*.lss (agents; the name comes
 '      from the line "' Agent name : ..."). Files in subfolders (archive, jump) are never imported.
-'   2. Opens bulkreg.nsf and refuses anything that is not a BulkReg tool database (library BulkRegCommon must exist) or
-'      is this jump database.
+'   2. Opens bulkreg.nsf and refuses anything that is not a BulkReg tool database (library BulkRegCommon must exist, or
+'      the database has no library and no agent at all = first install, confirmed by you) or is this jump database.
 '   3. For every element it builds DXL from the element's OWN current DXL (exported from bulkreg.nsf): only the
 '      <code> blocks are replaced, everything else (agent trigger, target, flags) is kept. A new element uses an existing
-'      sibling as template (library: BulkRegCommon, agent: the first BulkReg agent). The source is split into the
+'      sibling as template (library: BulkRegCommon, agent: the first BulkReg agent) or, when bulkreg.nsf has none (FIRST
+'      INSTALL into a new, EMPTY bulkreg.nsf), THIS database's own library BulkRegUpdate / agent "BulkReg Update\Update
+'      from kit" (made in Designer, Shared, Action menu selection, Target None). Nothing is ever pasted into bulkreg.nsf. The source is split into the
 '      Designer events (Options, Declarations, one event per Sub/Function, Initialize/Terminate).
 '   4. TEST: imports everything into a SCRATCH COPY of bulkreg.nsf (CreateCopy) with CompileLotusScript=True, libraries
 '      first in dependency order. Any import or compile problem stops the run: bulkreg.nsf is not touched.
@@ -56,6 +58,8 @@ Const BRU_SIGN_ALL = 32767             ' with a note ID: signs only that design 
 Const BRU_LIB_ORDER = "BulkRegCommon,BulkRegAgents,BulkRegRecover,BulkRegDelete,BulkRegDeprov"
 Const BRU_LOG_VIEWS = "BulkReg\1. Runs - by date|BulkReg\2. Batches - by batch, tool, result|BulkReg\3. Users - by name|BulkReg\4. Results - by result, batch|BulkReg\5. Home servers - by server, batch|BulkReg\6. Problems - errors, failures, skipped|BulkReg\7. Skipped - no Internet address|BulkReg\8. Full log - by run"
 Const BRU_ACL_AUTHOR = 3
+Const BRU_JUMP_LIB = "BulkRegUpdate"                        ' this database's own library: DXL template of last resort
+Const BRU_JUMP_AGENT = "BulkReg Update\Update from kit"     ' this database's own agent (Shared, Action menu, Target None)
 
 Dim gUS As NotesSession
 Dim gURun As String             ' run id yyyymmdd-hhnnss
@@ -69,6 +73,7 @@ Dim gUStart As Variant
 Dim gUNote As String            ' audit database note shown with the result
 Dim gULines() As String         ' report lines of this run (become Entry documents)
 Dim gUNL As Integer
+Dim gUFirst As Boolean          ' first install into an empty bulkreg.nsf
 
 ' one element of the kit
 Type BRUElem
@@ -92,7 +97,7 @@ Sub BRU_Run()
 
 	Set gUS = New NotesSession
 	Set ws = New NotesUIWorkspace
-	Set gULdb = Nothing: gUNote = "": gUNL = 0: gUMode = "": gUKitVer = "": gUReport = "": gUStart = Now
+	Set gULdb = Nothing: gUNote = "": gUNL = 0: gUFirst = False: gUMode = "": gUKitVer = "": gUReport = "": gUStart = Now
 	Set jdb = gUS.CurrentDatabase
 	gURun = Format$(Now, "yyyymmdd-hhnnss")
 	gUSep = "\"
@@ -171,9 +176,22 @@ Sub BRU_Run()
 	If InStr(LCase$(tdb.FilePath), "bulkreg_backup_") > 0 Or InStr(LCase$(tdb.FilePath), "bulkreg_updtest_") > 0 Then Error 16008, "The target is a backup or scratch copy made by this agent: " & tdb.FilePath
 	Call BRU_FindExisting(tdb, els, n)
 	If BRU_FindElem(els, n, "LIB", "BulkRegCommon") < 0 Then Error 16004, "Internal: the kit has no BulkRegCommon.lss"
-	If els(BRU_FindElem(els, n, "LIB", "BulkRegCommon")).NoteID = "" Then Error 16005, target & _
-	" has no script library BulkRegCommon: it is not a BulkReg tool database (or it is empty). First install: paste BulkRegCommon and one agent by hand once (README.md section 4), then run this again."
-	Call BRU_Log("target " & tdb.FilePath & " | current version " & BRU_TargetVersion(tdb, els, n) & " -> " & kitVer)
+	If els(BRU_FindElem(els, n, "LIB", "BulkRegCommon")).NoteID = "" Then
+		' no BulkRegCommon: only an EMPTY database (no library, no agent) is accepted - that is a first install
+		If Not BRU_IsEmptyDesign(tdb) Then Error 16005, target & _
+		" has no script library BulkRegCommon but other libraries or agents: it is not a BulkReg tool database. Choose the right file, or a new empty bulkreg.nsf for a first install."
+		gUFirst = True
+		ans = ws.Prompt(PROMPT_YESNO, "BulkReg Update - first install", tdb.FilePath & " has no libraries and no agents." & Chr$(10) & Chr$(10) & _
+		"Install ALL " & n & " libraries and agents of kit " & kitVer & " into it (first install)?" & Chr$(10) & _
+		"The DXL format is taken from this update database's own library and agent; everything is tested on a scratch copy first.")
+		If ans <> 1 Then
+			Call BRU_Done("Cancelled: nothing was changed.", 64)
+			Exit Sub
+		End If
+		Call BRU_Log("FIRST INSTALL into the empty database " & tdb.FilePath)
+	Else
+		Call BRU_Log("target " & tdb.FilePath & " | current version " & BRU_TargetVersion(tdb, els, n) & " -> " & kitVer)
+	End If
 
 	' ---------- build the DXL of every element ----------
 	For i = 0 To n - 1
@@ -361,6 +379,22 @@ Sub BRU_FindExisting(db As NotesDatabase, els() As BRUElem, n As Integer)
 	Next
 End Sub
 
+' True when db has no script library and no agent at all (a new, empty bulkreg.nsf)
+Function BRU_IsEmptyDesign(db As NotesDatabase) As Boolean
+	Dim libs List As String, ags List As String
+	Call BRU_TitleMap(db, True, libs)
+	Call BRU_TitleMap(db, False, ags)
+	BRU_IsEmptyDesign = (BRU_ListN(libs) = 0 And BRU_ListN(ags) = 0)
+End Function
+
+Function BRU_ListN(m List As String) As Long
+	Dim c As Long
+	ForAll x In m
+		c = c + 1
+	End ForAll
+	BRU_ListN = c
+End Function
+
 ' lower-case $TITLE (part before any "|" alias) -> note ID, for script libraries (libs=True) or agents (False)
 Sub BRU_TitleMap(db As NotesDatabase, libs As Boolean, m List As String)
 	Dim nc As NotesNoteCollection, nid As String, d As NotesDocument, ttl As String
@@ -410,11 +444,14 @@ End Function
 
 ' DXL for element i: its own exported DXL (or a sibling's) with the <code> blocks replaced by the kit source
 Function BRU_BuildDxl(db As NotesDatabase, els() As BRUElem, n As Integer, i As Integer) As String
-	Dim tpl As String, nid As String, j As Integer, root As String, isSibling As Boolean, code As String
+	Dim tpl As String, nid As String, j As Integer, root As String, isSibling As Boolean, code As String, k As String
 	Dim p1 As Long, p2 As Long, pc As Long, firstPos As Long, s As String
+	Dim srcDb As NotesDatabase, jm List As String
 	root = BR_UIIf(els(i).Kind = "LIB", "scriptlibrary", "agent")
+	Set srcDb = db
 	nid = els(i).NoteID
 	If nid = "" Then
+		' template for a NEW element: a sibling in bulkreg.nsf, else this update database's own library / agent
 		isSibling = True
 		If els(i).Kind = "LIB" Then
 			nid = els(BRU_FindElem(els, n, "LIB", "BulkRegCommon")).NoteID
@@ -424,10 +461,17 @@ Function BRU_BuildDxl(db As NotesDatabase, els() As BRUElem, n As Integer, i As 
 					nid = els(j).NoteID: Exit For
 				End If
 			Next
-			If nid = "" Then Error 16021, "No BulkReg agent exists in the target to serve as template for " & els(i).ElName & ": paste one agent by hand once"
+		End If
+		If nid = "" Then
+			Set srcDb = gUS.CurrentDatabase
+			Call BRU_TitleMap(srcDb, els(i).Kind = "LIB", jm)
+			k = LCase$(BR_UIIf(els(i).Kind = "LIB", BRU_JUMP_LIB, BRU_JUMP_AGENT))
+			If IsElement(jm(k)) Then nid = jm(k)
+			If nid = "" Then Error 16021, "No template for the new " & LCase$(els(i).Kind) & " " & els(i).ElName & _
+			": this update database must contain its library '" & BRU_JUMP_LIB & "' and its agent '" & BRU_JUMP_AGENT & "' (README section 6.1)"
 		End If
 	End If
-	tpl = BRU_ExportNote(db, nid)
+	tpl = BRU_ExportNote(srcDb, nid)
 	If InStr(tpl, "<" & root) = 0 Then Error 16022, "Unexpected DXL for " & els(i).ElName & ": no <" & root & "> element"
 	If InStr(tpl, "<code event=") = 0 Then Error 16023, "Unexpected DXL for " & els(i).ElName & _
 	": the exported template has no <code event=...> blocks, so it cannot be updated safely through DXL. Update this element by paste in Designer"

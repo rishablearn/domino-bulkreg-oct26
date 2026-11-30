@@ -87,12 +87,11 @@ Click-by-click detail for every step: `archive/docs/html/BulkReg_Admin_Guide.htm
 | 3 | **Workstation folders:** copy the kit to `C:\BulkReg\kit`, then `scripts\windows\bulkreg.cmd Init` (creates and restricts `C:\BulkReg\{config,batches,ids,secure,audit,cert}`) | Folders restricted |
 | 4 | **Configure:** copy `config\bulkreg.ini` and `config\server_mapping.csv` to `C:\BulkReg\config\` and fill them (section 5). `bulkreg.cmd Check` | No `<PLACEHOLDER>`, `DryRun=1` |
 | 5 | **Log database:** create `bulkreg_log.nsf` (template -Blank-) on a server; operators get Author + Create documents, no Delete. Set `LogServer` / `LogDb` | Opens from the workstation |
-| 6 | **Tool database:** create `bulkreg.nsf` **locally** on the workstation, locally encrypted, only your admin ID in the ACL | Exists |
-| 7 | **Code, by hand only once (Designer):** in `bulkreg.nsf` create the script libraries `BulkRegCommon`, then `BulkRegAgents` (paste each whole `.lss` file), and **one** agent, `BulkReg\01 - Preflight Check` (paste `Agent01_Preflight.lss`; Shared, *On event > Action menu selection*, Target *None*; never `\|` in a name). They compile in this order and serve as DXL templates for everything else | All three saved without errors |
-| 7a | **Jump database (once):** create `BulkReg_Update.nsf` as in section 6.1 | Exists |
-| 7b | **Install the rest through DXL:** jump database > Actions > *BulkReg Update\Update from kit* > **1. CHECK**, then **2. UPDATE** (section 6.2). It imports every library and agent of the kit, compiles and signs them | Report says UPDATE DONE |
-| 8 | **First start:** run 00 (log views) and 06 (welcome page) once; accept the execution security alert for your admin ID only | Views and welcome page present |
-| 9 | **Pilot:** follow `RUNBOOKS.html`, Runbook 2, step R0 (2 test users, whole sequence) | Both users `REGISTERED`, `IN_VAULT`, `MAILFILE_OK`, `REPLICAS_OK` |
+| 6 | **Tool database:** create an **empty** `bulkreg.nsf` **locally** on the workstation (File > Application > New, template *-Blank-*), locally encrypted, only your admin ID in the ACL. Do not add any code to it | Exists, empty |
+| 7 | **Jump database (once):** create `BulkReg_Update.nsf` as in section 6.1. This is the **only** code you ever paste: its own library and agent | Exists, signed |
+| 8 | **Install all code through DXL:** jump database > Actions > *BulkReg Update\Update from kit* > **1. CHECK**, then **2. UPDATE** (section 6.2). It sees the empty `bulkreg.nsf`, asks you to confirm a **first install**, and installs every library and agent of the kit (format taken from its own library and agent), compiles and signs them | Report says UPDATE DONE |
+| 9 | **First start:** in `bulkreg.nsf` run 00 (log views) and 06 (welcome page) once; accept the execution security alert for your admin ID only. Then jump database **1. CHECK** again: it must report the audit database form and 8 views present | Views and welcome page present |
+| 10 | **Pilot:** follow `RUNBOOKS.html`, Runbook 2, step R0 (2 test users, whole sequence) | Both users `REGISTERED`, `IN_VAULT`, `MAILFILE_OK`, `REPLICAS_OK` |
 
 After the pilot, daily work follows `RUNBOOKS.html`.
 
@@ -174,7 +173,7 @@ Every release is installed by one agent in a small separate database, **BulkReg_
 | 3 | New agent **`BulkReg Update\Update from kit`**: Shared, LotusScript, *On event > Action menu selection*, Target *None*. Paste `lotusscript\jump\JumpAgent_UpdateFromKit.lss`, Ctrl+S. |
 | 4 | Sign the database with your admin ID (the ID that also signs `bulkreg.nsf`). |
 
-The jump database only changes when `lotusscript\jump\` changes (then repeat steps 2–4).
+The jump database only changes when `lotusscript\jump\` changes (then repeat steps 2–4). Its library and agent are also the DXL templates for a first install, so keep their names and the agent settings (Shared, Action menu selection, Target None) exactly as above.
 
 ### 6.2 Every release (example: 4.6.0 → 4.7.0)
 
@@ -187,7 +186,7 @@ The jump database only changes when `lotusscript\jump\` changes (then repeat ste
 | 5 | `bulkreg.cmd Versions`. Close and reopen `bulkreg.nsf`. | Every line PASS |
 | 6 | Pilot the release: Runbook 1, D6 with `RecoverMaxCreates=10`; agent 15: Runbook 2, W3, P1–P6. | — |
 
-**How it stays safe:** the kit's DXL is built from each element's **own** DXL exported from `bulkreg.nsf` (only the code is replaced: agent trigger and target stay as they are; a new element copies a sibling). Everything is first imported into a **scratch copy**: any import or compile error stops the run before `bulkreg.nsf` is touched. A design backup comes next, then the real import (libraries first, in dependency order), signing with your ID and a check that every element exists. DXL files, importer logs and a report stay in `C:\BulkReg\update\<run>\`. Only `lotusscript\*.lss` is imported (never `archive\` or `jump\`), and only into a database that already contains `BulkRegCommon`.
+**How it stays safe:** the kit's DXL is built from each element's **own** DXL exported from `bulkreg.nsf` (only the code is replaced: agent trigger and target stay as they are; a new element copies a sibling; on a first install into an empty `bulkreg.nsf`, the jump database's own library and agent are the templates). Nothing is ever pasted into `bulkreg.nsf`. Everything is first imported into a **scratch copy**: any import or compile error stops the run before `bulkreg.nsf` is touched. A design backup comes next, then the real import (libraries first, in dependency order), signing with your ID and a check that every element exists. DXL files, importer logs and a report stay in `C:\BulkReg\update\<run>\`. Only `lotusscript\*.lss` is imported (never `archive\` or `jump\`), and only into a database that contains `BulkRegCommon` or is completely empty (first install, which you confirm).
 
 **The audit database is part of every run:** the jump agent opens the separate audit (central log) database named by `LogServer` / `LogDb` in your `bulkreg.ini`. **UPDATE** and **bulkreg.ini only** refuse to start (nothing changed) unless it opens with at least **Author** access. Every run, CHECK included, is recorded there in the agents' own format: one **Run** document (tool `Update`, status, summary, kit version, run folder) in view *1. Runs*, and one **Entry** per report line in *8. Full log* (warnings and errors also in *6. Problems*). It also checks that the form `BRLogEntry` and the 8 BulkReg views exist and tells you to run *00 - Set Up Log Database* if any is missing.
 

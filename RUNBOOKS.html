@@ -1333,12 +1333,12 @@ footer{color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);padd
 </tr>
 <tr>
 <td>U0.5</td>
-<td>First install only (new, empty <code>bulkreg.nsf</code>): paste <code>BulkRegCommon</code>, <code>BulkRegAgents</code> and the agent <code>BulkReg\01 - Preflight Check</code> by hand once. The jump database needs them as templates.</td>
-<td>All three exist</td>
+<td>First install only: create an <strong>empty</strong> local <code>bulkreg.nsf</code> (template <em>-Blank-</em>, locally encrypted, only your admin ID in the ACL). Add no code: U3–U8 install everything and ask you to confirm the <strong>first install</strong>.</td>
+<td>Empty database exists</td>
 </tr>
 </tbody>
 </table></div>
-<p>Repeat U0.2–U0.4 only when the sync script says <code>lotusscript/jump</code> changed.</p>
+<p>These two elements are the <strong>only</strong> code you ever paste, and they are also the DXL templates for a first install: keep their names and the agent settings exactly. Repeat U0.2–U0.4 only when the sync script says <code>lotusscript/jump</code> changed.</p>
 <p><strong>Every release</strong></p>
 <div class="tw"><table>
 <thead>
@@ -1428,12 +1428,17 @@ footer{color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);padd
 </tr>
 <tr>
 <td><code>not a BulkReg tool database</code> / <code>backup or scratch copy</code></td>
-<td>Wrong file chosen as target</td>
-<td>Choose the real <code>bulkreg.nsf</code></td>
+<td>Wrong file chosen as target (it has other code but no <code>BulkRegCommon</code>)</td>
+<td>Choose the real <code>bulkreg.nsf</code>, or a new <strong>empty</strong> one for a first install</td>
+</tr>
+<tr>
+<td><code>No template for the new ...</code></td>
+<td>The jump database lacks its own library or agent, or they were renamed</td>
+<td>Repeat U0.2–U0.4 with the exact names</td>
 </tr>
 </tbody>
 </table></div>
-<p>Manual paste in Designer still works as a fallback: paste the changed <code>.lss</code> files (libraries first: <code>BulkRegCommon</code>, <code>BulkRegAgents</code>, <code>BulkRegRecover</code>, <code>BulkRegDelete</code>, <code>BulkRegDeprov</code>, then the agents), Tools &gt; Recompile All LotusScript, sign, then <code>bulkreg.cmd IniUpgrade -Yes</code>.</p>
+<p>Manual paste in Designer still works as a fallback (not needed for a first install): paste the changed <code>.lss</code> files (libraries first: <code>BulkRegCommon</code>, <code>BulkRegAgents</code>, <code>BulkRegRecover</code>, <code>BulkRegDelete</code>, <code>BulkRegDeprov</code>, then the agents), Tools &gt; Recompile All LotusScript, sign, then <code>bulkreg.cmd IniUpgrade -Yes</code>.</p>
 <hr />
 <h3 id="quick-fixes">Quick fixes</h3>
 <div class="tw"><table>

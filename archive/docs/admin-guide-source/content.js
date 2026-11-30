@@ -890,6 +890,7 @@ done("bulkreg_log.nsf exists on the server, its ACL is set, and bulkreg.ini name
 
 // ---------- B16 / B17
 h2("B16 Open bulkreg.nsf in Domino Designer");
+note("**From 4.7.0: skip B16–B18 (and the signing in B19).** The jump database installs every library and agent into the empty bulkreg.nsf and signs them (B17b.1, then B17b.2). B16–B18 remain as the manual fallback.");
 ol(
   "Start **HCL Domino Designer**.",
   "Choose **File > Open > HCL Notes Application**, select **Local**, choose `bulkreg.nsf` and click **Open**. *Result:* BulkReg Tool appears in the **Applications Navigator** on the left.",
@@ -931,7 +932,7 @@ done("Both libraries save without errors, Recompile All finishes without errors,
 // ---------- B17b
 h2("B17b The jump database: install and update through DXL (from 4.7.0)");
 meta("Domino administrator (the ID that signs bulkreg.nsf)", "Notes / Domino Designer on the admin workstation", "creates BulkReg_Update.nsf once; afterwards changes the design of bulkreg.nsf and adds keys to your bulkreg.ini");
-p("The **jump database** `BulkReg_Update.nsf` is a small local database with one agent. It reads the kit folder, imports every script library and agent into bulkreg.nsf through **DXL**, compiles and signs them, and adds the keys a new release brings to your bulkreg.ini. You no longer paste code into Designer for each release.");
+p("The **jump database** `BulkReg_Update.nsf` is a small local database with one agent. It reads the kit folder, imports every script library and agent into bulkreg.nsf through **DXL**, compiles and signs them, and adds the keys a new release brings to your bulkreg.ini. The only code you ever paste is the jump database's own library and agent (B17b.1); bulkreg.nsf gets all its code from the jump database, from the first install on (B17b.2).");
 tbl(["Safeguard", "What it means for you"], [
   ["Test first", "Every element is first imported and compiled into a **scratch copy** of bulkreg.nsf (`bulkreg_updtest_<run>.nsf`). Any import or compile error stops the run **before** bulkreg.nsf is touched."],
   ["Own template", "The DXL of each element is built from that element's **own** DXL exported from bulkreg.nsf; only the code is replaced, so agent name, trigger (Action menu) and target (None) stay as they are. A new element copies a sibling (library: BulkRegCommon, agent: an existing BulkReg agent)."],
@@ -959,13 +960,14 @@ done("BulkReg_Update.nsf opens, and **Actions > BulkReg Update > Update from kit
 note("The jump database itself changes only when `lotusscript\\jump\\` changes in the kit (the sync script says so). Then repeat steps 3–7 for the changed file.");
 
 h3("B17b.2 First install into a new, empty bulkreg.nsf");
-p("The jump database needs one library and one agent as templates. On a brand-new bulkreg.nsf create these three by hand (B17, B18), in this order, then let the jump database install everything else:");
+p("No code is pasted into bulkreg.nsf, not even for the first install. Create the empty tool database (B13, B14) and let the jump database install everything; B16–B18 are then not needed.");
 ol(
-  "Library `BulkRegCommon` (paste BulkRegCommon.lss).",
-  "Library `BulkRegAgents` (paste BulkRegAgents.lss).",
-  "Agent `BulkReg\\01 - Preflight Check` (paste Agent01_Preflight.lss; Shared, Action menu selection, Target None).",
-  "Run the jump database as in B17b.3: **1. CHECK**, then **2. UPDATE**. It creates the remaining libraries and agents (00, 02–15)."
+  "Create bulkreg.nsf as in **B13** and restrict it as in **B14** (local, template -Blank-, locally encrypted, only your admin ID). Add no library and no agent.",
+  "Run the jump database as in B17b.3 with **1. CHECK**. *Result:* it sees a database without any library or agent and asks **Install ALL … into it (first install)?** Click **Yes**. CHECK tests the whole install on a scratch copy.",
+  "Run it again with **2. UPDATE**, confirm the first install again and type `UPDATE`. *Result:* every library (BulkRegCommon, BulkRegAgents, BulkRegRecover, BulkRegDelete, BulkRegDeprov) and every agent (00–15) is created, compiled and signed.",
+  "Continue with **B20** (first start) and **B20a** (log views): run 00 and 06 once."
 );
+note("For a first install the DXL format comes from the jump database's **own** library `BulkRegUpdate` and agent `BulkReg Update\\Update from kit` (made in Designer in B17b.1, Shared, Action menu selection, Target None). Keep their names and settings exactly; the agent's trigger and target are copied to every BulkReg agent. A database that has other code but no BulkRegCommon is refused.");
 
 h3("B17b.3 Install a release (every time the kit changes)");
 ol(
@@ -989,10 +991,10 @@ tbl(["Message", "Meaning", "What to do"], [
   ["The audit database … cannot be used", "LogServer / LogDb wrong, server down, or your access is below Author", "Nothing was changed. Fix it (B15), run again."],
   ["UPDATE FAILED part-way / UPDATE INCOMPLETE", "The real import stopped after the scratch test had passed", "bulkreg.nsf may be partly updated. In Designer open bulkreg.nsf, **File > Application > Replace Design**, choose `bulkreg_backup_<run>.nsf`. It is a design copy without documents: **never rename it** to bulkreg.nsf. Then escalate with the run folder."],
   ["READ-BACK CHECK FAILED (ini)", "The new bulkreg.ini did not read back as expected", "Your original file was restored automatically. Use `bulkreg.cmd IniUpgrade` (D-reference) and report it."],
-  ["… is not a BulkReg tool database / … backup or scratch copy", "The wrong file was chosen as target", "Run again and choose the real bulkreg.nsf."],
-  ["No … agent exists in the target to serve as template", "Empty bulkreg.nsf", "B17b.2."],
+  ["… is not a BulkReg tool database / … backup or scratch copy", "The wrong file was chosen as target (it has other code but no BulkRegCommon)", "Run again and choose the real bulkreg.nsf, or a new empty one for a first install (B17b.2)."],
+  ["No template for the new …", "The jump database lacks its own library or agent, or they were renamed", "Repeat B17b.1 steps 3–7 with the exact names."],
 ], [2600, 2800, 3960]);
-note("Manual paste (B17, B17a, B18) still works as a fallback for any release.");
+note("Manual paste (B17, B17a, B18) still works as a fallback for any release; it is not needed for a first install.");
 
 // ---------- B18
 h2("B18 Create the six agents");

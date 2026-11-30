@@ -136,9 +136,9 @@ Every release is installed into `bulkreg.nsf` by the **jump database** `BulkReg_
 | U0.2 | Designer > Code > Script Libraries > New LotusScript Library **`BulkRegUpdate`**: Ctrl+A, paste the whole `lotusscript\jump\BulkRegUpdate.lss`, Ctrl+S. | Saved without errors |
 | U0.3 | New agent **`BulkReg Update\Update from kit`**: Shared, LotusScript, *On event > Action menu selection*, Target *None*. Paste `lotusscript\jump\JumpAgent_UpdateFromKit.lss`, Ctrl+S. | Saved without errors |
 | U0.4 | Sign the database with your admin ID (the one that signs `bulkreg.nsf`). | Signed |
-| U0.5 | First install only (new, empty `bulkreg.nsf`): paste `BulkRegCommon`, `BulkRegAgents` and the agent `BulkReg\01 - Preflight Check` by hand once. The jump database needs them as templates. | All three exist |
+| U0.5 | First install only: create an **empty** local `bulkreg.nsf` (template *-Blank-*, locally encrypted, only your admin ID in the ACL). Add no code: U3–U8 install everything and ask you to confirm the **first install**. | Empty database exists |
 
-Repeat U0.2–U0.4 only when the sync script says `lotusscript/jump` changed.
+These two elements are the **only** code you ever paste, and they are also the DXL templates for a first install: keep their names and the agent settings exactly. Repeat U0.2–U0.4 only when the sync script says `lotusscript/jump` changed.
 
 **Every release**
 
@@ -162,9 +162,10 @@ Repeat U0.2–U0.4 only when the sync script says `lotusscript/jump` changed.
 | `audit database ... cannot be used` | `LogServer` / `LogDb` wrong, server down, or access below Author | Nothing was changed. U4 |
 | `UPDATE FAILED part-way` / `UPDATE INCOMPLETE` | The real import stopped after the scratch test passed | `bulkreg.nsf` may be partly updated. Designer > File > Application > **Replace Design** from `bulkreg_backup_<run>.nsf` (a design copy, **never rename it** to `bulkreg.nsf`), then escalate |
 | `READ-BACK CHECK FAILED` (ini) | The new ini did not read back as expected | Your original `bulkreg.ini` was restored automatically. Use `bulkreg.cmd IniUpgrade` instead and report it |
-| `not a BulkReg tool database` / `backup or scratch copy` | Wrong file chosen as target | Choose the real `bulkreg.nsf` |
+| `not a BulkReg tool database` / `backup or scratch copy` | Wrong file chosen as target (it has other code but no `BulkRegCommon`) | Choose the real `bulkreg.nsf`, or a new **empty** one for a first install |
+| `No template for the new ...` | The jump database lacks its own library or agent, or they were renamed | Repeat U0.2–U0.4 with the exact names |
 
-Manual paste in Designer still works as a fallback: paste the changed `.lss` files (libraries first: `BulkRegCommon`, `BulkRegAgents`, `BulkRegRecover`, `BulkRegDelete`, `BulkRegDeprov`, then the agents), Tools > Recompile All LotusScript, sign, then `bulkreg.cmd IniUpgrade -Yes`.
+Manual paste in Designer still works as a fallback (not needed for a first install): paste the changed `.lss` files (libraries first: `BulkRegCommon`, `BulkRegAgents`, `BulkRegRecover`, `BulkRegDelete`, `BulkRegDeprov`, then the agents), Tools > Recompile All LotusScript, sign, then `bulkreg.cmd IniUpgrade -Yes`.
 
 ---
 
