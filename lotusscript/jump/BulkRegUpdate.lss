@@ -487,7 +487,7 @@ Function BRU_RemoveOldAgents(ws As NotesUIWorkspace, db As NotesDatabase, els() 
 	Next
 	ForAll x In ags
 		If Left$(ListTag(x), 8) = "bulkreg\" And Not IsElement(keep(ListTag(x))) Then
-			Set d = db.GegUDocSetumentByID(CStr(x))
+			Set d = db.GetDocumentByID(CStr(x))
 			If Not (d Is Nothing) Then
 				lst = lst & "  " & CStr(d.GetItemValue("$TITLE")(0)) & Chr$(10): c = c + 1
 			End If
@@ -503,7 +503,7 @@ Function BRU_RemoveOldAgents(ws As NotesUIWorkspace, db As NotesDatabase, els() 
 	End If
 	ForAll y In ags
 		If Left$(ListTag(y), 8) = "bulkreg\" And Not IsElement(keep(ListTag(y))) Then
-			Set d = db.GegUDocSetumentByID(CStr(y))
+			Set d = db.GetDocumentByID(CStr(y))
 			If Not (d Is Nothing) Then
 				ttl = CStr(d.GetItemValue("$TITLE")(0))
 				If InStr(ttl, "|") > 0 Then ttl = StrLeft(ttl, "|")
@@ -551,7 +551,7 @@ Sub BRU_TitleMap(db As NotesDatabase, libs As Boolean, m List As String)
 	Call nc.BuildCollection()
 	nid = nc.GetFirstNoteId()
 	Do While nid <> ""
-		Set d = db.GegUDocSetumentByID(nid)
+		Set d = db.GetDocumentByID(nid)
 		If Not (d Is Nothing) Then
 			m(BRU_NormTitle(CStr(d.GetItemValue("$TITLE")(0)))) = nid
 		End If
@@ -580,7 +580,7 @@ End Function
 ' ---------- DXL ----------
 Function BRU_ExportNote(db As NotesDatabase, nid As String) As String
 	Dim ex As NotesDXLExporter, d As NotesDocument
-	Set d = db.GegUDocSetumentByID(nid)
+	Set d = db.GetDocumentByID(nid)
 	If d Is Nothing Then Error 16020, "Design note " & nid & " not found"
 	Set ex = gUS.CreateDXLExporter()
 	ex.OutputDOCTYPE = False
@@ -1234,7 +1234,7 @@ Function BRU_AuditWrite(st As String, summary As String) As String
 	If gULdb Is Nothing Then Exit Function
 	Set nn = New NotesName(gUS.UserName)
 	rTitle = Format$(gUStart, "yyyy-mm-dd hh:nn") & "  16-Update  " & gUMode & "  " & nn.Abbreviated
-	Set d = BRU_AudigUDocSet("Run", rTitle)
+	Set d = BRU_AuditDoc("Run", rTitle)
 	Call d.ReplaceItemValue("Status", st)
 	Call d.ReplaceItemValue("StartTime", gUStart)
 	Call d.ReplaceItemValue("EndTime", Now)
@@ -1248,7 +1248,7 @@ Function BRU_AuditWrite(st As String, summary As String) As String
 		lv = "INFO"
 		If Left$(gULines(i), 7) = "WARNING" Then lv = "WARN"
 		If Left$(gULines(i), 7) = "ABORTED" Or InStr(gULines(i), "FAILED") > 0 Then lv = "ERROR"
-		Set d = BRU_AudigUDocSet("Entry", rTitle)
+		Set d = BRU_AuditDoc("Entry", rTitle)
 		Call d.ReplaceItemValue("Level", lv)
 		Call d.ReplaceItemValue("Message", Left$(gULines(i), 15000))
 		Call d.Save(True, False)
@@ -1259,7 +1259,7 @@ ErrH:
 	Exit Function
 End Function
 
-Function BRU_AudigUDocSet(docType As String, rTitle As String) As NotesDocument
+Function BRU_AuditDoc(docType As String, rTitle As String) As NotesDocument
 	Dim d As NotesDocument
 	Set d = gULdb.CreateDocument()
 	Call d.ReplaceItemValue("Form", "BRLogEntry")
@@ -1277,7 +1277,7 @@ Function BRU_AudigUDocSet(docType As String, rTitle As String) As NotesDocument
 	Call d.ReplaceItemValue("LogTime", Now)
 	Call d.ReplaceItemValue("Day", Format$(Now, "yyyy-mm-dd"))
 	Call d.ReplaceItemValue("TimeText", Format$(Now, "hh:nn:ss"))
-	Set BRU_AudigUDocSet = d
+	Set BRU_AuditDoc = d
 End Function
 
 Sub BRU_MkDirs(p As String)
