@@ -100,7 +100,7 @@ footer{color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);padd
   <div class="tools"><button type="button" class="menu">Contents</button><button type="button" id="print">Print / save as PDF</button></div>
 </div></header>
 <div class="wrap">
-<nav class="toc" aria-label="Contents"><input type="search" placeholder="Filter contents" aria-label="Filter contents"><ul><li><a href="#runbook-1">RUNBOOK 1: Check, reconcile and repair (in sequence)</a><ul><li><a href="#overview">Overview</a></li><li><a href="#a-prepare-read-only">A. Prepare (read-only)</a></li><li><a href="#b-check-read-only">B. Check (read-only)</a></li><li><a href="#c-decide-read-only">C. Decide (read-only)</a></li><li><a href="#d-repair-change-window-most-severe-first">D. Repair (change window, most severe first)</a></li><li><a href="#e-verify-and-close-read-only">E. Verify and close (read-only)</a></li><li><a href="#f-appendix-reference">F. Appendix: reference</a></li></ul></li><li><a href="#runbook-2">RUNBOOK 2: Daily operations</a><ul><li><a href="#day-at-a-glance">Day at a glance</a></li><li><a href="#s-start-of-day-read-only-10-min">S. Start of day (read-only, 10 min)</a></li><li><a href="#r-register-new-users-one-batch">R. Register new users (one batch)</a></li><li><a href="#n-end-of-day-10-min">N. End of day (10 min)</a></li><li><a href="#w-weekly-read-only-health-check">W. Weekly (read-only health check)</a></li><li><a href="#m-monthly">M. Monthly</a></li><li><a href="#quick-fixes">Quick fixes</a></li></ul></li></ul><div class="other">Also: <a href="README.md">README.md: setup, upgrade, reference</a></div></nav>
+<nav class="toc" aria-label="Contents"><input type="search" placeholder="Filter contents" aria-label="Filter contents"><ul><li><a href="#runbook-1">RUNBOOK 1: Check, reconcile and repair (in sequence)</a><ul><li><a href="#overview">Overview</a></li><li><a href="#a-prepare-read-only">A. Prepare (read-only)</a></li><li><a href="#b-check-read-only">B. Check (read-only)</a></li><li><a href="#c-decide-read-only">C. Decide (read-only)</a></li><li><a href="#d-repair-change-window-most-severe-first">D. Repair (change window, most severe first)</a></li><li><a href="#e-verify-and-close-read-only">E. Verify and close (read-only)</a></li><li><a href="#f-appendix-reference">F. Appendix: reference</a></li></ul></li><li><a href="#runbook-2">RUNBOOK 2: Daily operations</a><ul><li><a href="#day-at-a-glance">Day at a glance</a></li><li><a href="#s-start-of-day-read-only-10-min">S. Start of day (read-only, 10 min)</a></li><li><a href="#r-register-new-users-one-batch">R. Register new users (one batch)</a></li><li><a href="#n-end-of-day-10-min">N. End of day (10 min)</a></li><li><a href="#w-weekly-read-only-health-check">W. Weekly (read-only health check)</a></li><li><a href="#m-monthly">M. Monthly</a></li><li><a href="#u-new-kit-release-update-with-the-jump-database">U. New kit release: update with the jump database</a></li><li><a href="#quick-fixes">Quick fixes</a></li></ul></li></ul><div class="other">Also: <a href="README.md">README.md: setup, upgrade, reference</a></div></nav>
 <main>
 
 <div class="tw"><table>
@@ -137,6 +137,7 @@ footer{color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);padd
 <li><strong><code>DryRun=1</code> all the time.</strong> Switch to <code>DryRun=0</code> only for one live step, then straight back to <code>1</code>.</li>
 <li><strong>Dry run first, read the plan, then live.</strong> Every live agent asks you to type a word (<code>REMOVE</code>, <code>RECOVER</code>, <code>REPAIR</code>, the batch ID, <code>DELETEUSERS</code>). If the plan surprises you, stop.</li>
 <li><strong>Never create a mail file while any cluster member is down.</strong> Never delete a file that holds data without written sign-off.</li>
+<li><strong>Do not update the code during a repair:</strong> install a new kit (jump database, Runbook 2 section U) before phase A or after phase E.</li>
 <li><strong>Stop cleanly:</strong> <code>scripts\windows\bulkreg.cmd Stop</code> (creates <code>STOP.txt</code>). Suspected security incident: create <code>STOP.txt</code> and call the Domino / security owner. Do not fix it yourself.</li>
 </ol>
 <p><strong>Every status, skip reason and setting used below is explained in the appendix (F) at the end of this runbook.</strong></p>
@@ -154,7 +155,7 @@ footer{color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);padd
 <tbody>
 <tr>
 <td><strong>A. Prepare</strong></td>
-<td>A1–A6</td>
+<td>A1–A7</td>
 <td>No</td>
 <td>30 min</td>
 </tr>
@@ -225,6 +226,11 @@ footer{color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);padd
 <td>A6</td>
 <td>Copy <code>scripts/linux/bulkreg_list_mailfiles.sh</code> to each of the 4 RHEL servers, <code>chmod 755</code>.</td>
 <td>Script on all 4</td>
+</tr>
+<tr>
+<td>A7</td>
+<td><strong>Code is current and audited:</strong> <code>bulkreg.cmd Versions</code> (every line PASS) and the jump database <strong>1. CHECK</strong> (Runbook 2, U3): CHECK OK and <em>audit database: form and 8 views present</em>. If the kit is newer than <code>bulkreg.nsf</code>, finish Runbook 2 section U <strong>before</strong> starting this runbook, never in the middle of a repair.</td>
+<td>Versions PASS, audit database usable</td>
 </tr>
 </tbody>
 </table></div>
@@ -1004,6 +1010,11 @@ footer{color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);padd
 <td>M1–M2</td>
 <td>30 min</td>
 </tr>
+<tr>
+<td>New kit release</td>
+<td>U0 (once), U1–U9</td>
+<td>30–60 min</td>
+</tr>
 </tbody>
 </table></div>
 <hr />
@@ -1282,11 +1293,147 @@ footer{color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);padd
 </tr>
 <tr>
 <td>M2</td>
-<td><code>bulkreg.cmd IniCompare</code> after any kit update, and <code>bulkreg.cmd Versions</code>.</td>
-<td>No missing keys, versions match <code>VERSION</code></td>
+<td><code>bulkreg.cmd Versions</code>, and the jump database <strong>1. CHECK</strong> (U3).</td>
+<td>Every line PASS; CHECK OK; audit database usable</td>
 </tr>
 </tbody>
 </table></div>
+<hr />
+<h3 id="u-new-kit-release-update-with-the-jump-database">U. New kit release: update with the jump database</h3>
+<p>Every release is installed into <code>bulkreg.nsf</code> by the <strong>jump database</strong> <code>BulkReg_Update.nsf</code>: it imports every library and agent of the kit through <strong>DXL</strong>, compiles and signs them, and adds the new keys to your <code>bulkreg.ini</code> without changing your values. No pasting in Designer. Every run is recorded in the <strong>audit database</strong> (<code>bulkreg_log.nsf</code>). Do this on a quiet day, never in the middle of a batch or a repair (Runbook 1).</p>
+<p><strong>U0. Once: create the jump database</strong></p>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>#</th>
+<th>Do</th>
+<th>OK when</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>U0.1</td>
+<td>File &gt; Application &gt; New: <code>BulkReg_Update.nsf</code>, <strong>local</strong>, template <em>-Blank-</em>. ACL: your admin ID <strong>Manager</strong>, -Default- <strong>No Access</strong>.</td>
+<td>Database exists</td>
+</tr>
+<tr>
+<td>U0.2</td>
+<td>Designer &gt; Code &gt; Script Libraries &gt; New LotusScript Library <strong><code>BulkRegUpdate</code></strong>: Ctrl+A, paste the whole <code>lotusscript\jump\BulkRegUpdate.lss</code>, Ctrl+S.</td>
+<td>Saved without errors</td>
+</tr>
+<tr>
+<td>U0.3</td>
+<td>New agent <strong><code>BulkReg Update\Update from kit</code></strong>: Shared, LotusScript, <em>On event &gt; Action menu selection</em>, Target <em>None</em>. Paste <code>lotusscript\jump\JumpAgent_UpdateFromKit.lss</code>, Ctrl+S.</td>
+<td>Saved without errors</td>
+</tr>
+<tr>
+<td>U0.4</td>
+<td>Sign the database with your admin ID (the one that signs <code>bulkreg.nsf</code>).</td>
+<td>Signed</td>
+</tr>
+<tr>
+<td>U0.5</td>
+<td>First install only (new, empty <code>bulkreg.nsf</code>): paste <code>BulkRegCommon</code>, <code>BulkRegAgents</code> and the agent <code>BulkReg\01 - Preflight Check</code> by hand once. The jump database needs them as templates.</td>
+<td>All three exist</td>
+</tr>
+</tbody>
+</table></div>
+<p>Repeat U0.2–U0.4 only when the sync script says <code>lotusscript/jump</code> changed.</p>
+<p><strong>Every release</strong></p>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>#</th>
+<th>Do</th>
+<th>OK when</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>U1</td>
+<td>No BulkReg agent running (audit database view <em>1. Runs</em>: nothing <code>RUNNING</code>); no open batch you still need today (<code>bulkreg.cmd Batches</code>). Close Designer.</td>
+<td>Quiet</td>
+</tr>
+<tr>
+<td>U2</td>
+<td>Pull the kit: <code>scripts\windows\BulkReg_SyncFromGitHub.ps1 -DryRun</code>, then without <code>-DryRun</code>.</td>
+<td>Sync says which <code>.lss</code> and ini files changed</td>
+</tr>
+<tr>
+<td>U3</td>
+<td>Jump database &gt; Actions &gt; <strong>BulkReg Update\Update from kit</strong> &gt; <strong>1. CHECK</strong>. Answer: kit folder (<code>C:\BulkReg\kit</code>), live <code>bulkreg.ini</code>, <code>bulkreg.nsf</code>, output folder (<code>C:\BulkReg\update</code>). They are remembered next time.</td>
+<td><strong>CHECK OK</strong>: every element imports and compiles on a scratch copy; nothing changed. The message says <em>form and 8 views present</em> for the audit database</td>
+</tr>
+<tr>
+<td>U4</td>
+<td>If the message says the audit database is <strong>not usable</strong>: fix <code>LogServer</code> / <code>LogDb</code> in <code>bulkreg.ini</code> or your access (Author or higher). If it lists <strong>missing views or form</strong>: run <em>00 - Set Up Log Database</em> in <code>bulkreg.nsf</code>. Then U3 again.</td>
+<td>Audit database OK</td>
+</tr>
+<tr>
+<td>U5</td>
+<td>Back up <code>C:\BulkReg\config\bulkreg.ini</code> (the jump agent also makes <code>bulkreg.ini.bak.&lt;run&gt;</code>).</td>
+<td>Backup in the ticket</td>
+</tr>
+<tr>
+<td>U6</td>
+<td>Run the agent again &gt; <strong>2. UPDATE</strong>. Read the list (<em>replace</em> / <em>NEW</em> per element, and any element <strong>not in the kit</strong>), type <code>UPDATE</code>.</td>
+<td><strong>UPDATE DONE</strong>; design backup <code>bulkreg_backup_&lt;run&gt;.nsf</code> next to <code>bulkreg.nsf</code></td>
+</tr>
+<tr>
+<td>U7</td>
+<td>In the same run, the <strong>bulkreg.ini</strong> question: read the keys it will add, answer <strong>Yes</strong>.</td>
+<td><em>N key(s) added, all your values unchanged</em></td>
+</tr>
+<tr>
+<td>U8</td>
+<td>Close and reopen <code>bulkreg.nsf</code>. <code>bulkreg.cmd Versions</code>. Audit database view <em>1. Runs</em>: the run <code>16-Update LIVE-PRODUCTION</code> is <code>FINISHED</code>.</td>
+<td>Every line PASS</td>
+</tr>
+<tr>
+<td>U9</td>
+<td>Pilot the release before production use: one test batch (R0), and what the release notes ask for (README section 6, "What is new"). For 4.7.0: Runbook 1, D6 with <code>RecoverMaxCreates=10</code>, and W3 P1–P6 before any live run of agent 15.</td>
+<td>Pilot OK</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>If it fails</strong></p>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>Message</th>
+<th>Meaning</th>
+<th>Do</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>TEST IMPORT FAILED</code> / <code>TEST CHECK FAILED</code></td>
+<td>An element does not import or compile on the scratch copy</td>
+<td>Nothing was changed. Open the named <code>*_log.xml</code> in the run folder; send it with the report. The scratch copy <code>bulkreg_updtest_&lt;run&gt;.nsf</code> is kept for diagnosis: delete it afterwards</td>
+</tr>
+<tr>
+<td><code>audit database ... cannot be used</code></td>
+<td><code>LogServer</code> / <code>LogDb</code> wrong, server down, or access below Author</td>
+<td>Nothing was changed. U4</td>
+</tr>
+<tr>
+<td><code>UPDATE FAILED part-way</code> / <code>UPDATE INCOMPLETE</code></td>
+<td>The real import stopped after the scratch test passed</td>
+<td><code>bulkreg.nsf</code> may be partly updated. Designer &gt; File &gt; Application &gt; <strong>Replace Design</strong> from <code>bulkreg_backup_&lt;run&gt;.nsf</code> (a design copy, <strong>never rename it</strong> to <code>bulkreg.nsf</code>), then escalate</td>
+</tr>
+<tr>
+<td><code>READ-BACK CHECK FAILED</code> (ini)</td>
+<td>The new ini did not read back as expected</td>
+<td>Your original <code>bulkreg.ini</code> was restored automatically. Use <code>bulkreg.cmd IniUpgrade</code> instead and report it</td>
+</tr>
+<tr>
+<td><code>not a BulkReg tool database</code> / <code>backup or scratch copy</code></td>
+<td>Wrong file chosen as target</td>
+<td>Choose the real <code>bulkreg.nsf</code></td>
+</tr>
+</tbody>
+</table></div>
+<p>Manual paste in Designer still works as a fallback: paste the changed <code>.lss</code> files (libraries first: <code>BulkRegCommon</code>, <code>BulkRegAgents</code>, <code>BulkRegRecover</code>, <code>BulkRegDelete</code>, <code>BulkRegDeprov</code>, then the agents), Tools &gt; Recompile All LotusScript, sign, then <code>bulkreg.cmd IniUpgrade -Yes</code>.</p>
 <hr />
 <h3 id="quick-fixes">Quick fixes</h3>
 <div class="tw"><table>
@@ -1327,6 +1474,11 @@ footer{color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);padd
 <td>Notes very slow or hangs after hours</td>
 <td>Long single client session</td>
 <td>Close Notes completely, reopen, run again. Use smaller <code>BatchSize</code> / <code>MailCreateMaxPerRun</code></td>
+</tr>
+<tr>
+<td><code>bulkreg.cmd Versions</code> FAILs after a kit pull</td>
+<td><code>bulkreg.nsf</code> still has the old code</td>
+<td>Section U (jump database)</td>
 </tr>
 <tr>
 <td>Unexpected IDs, certificates, or a password/ID file outside its folder</td>

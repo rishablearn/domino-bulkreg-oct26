@@ -27,6 +27,7 @@ Helper commands below are run in a Command Prompt on the workstation from the ki
 | End of day | N1–N4 | 10 min |
 | Weekly | W1–W3 | 1–2 h |
 | Monthly | M1–M2 | 30 min |
+| New kit release | U0 (once), U1–U9 | 30–60 min |
 
 ---
 
@@ -119,7 +120,51 @@ DirSync does **not** delete registered users when their AD account is deleted (H
 | # | Do | OK when |
 |---|---|---|
 | M1 | **10 - Audit Log Maintenance**: with `DryRun=1` first (reports only), then `DryRun=0`, run again, type `PURGE`, then `DryRun=1`. Retention (`LogEntryRetentionDays`, `LogAuditRetentionDays`, `AuditFolderRetentionDays`) must be agreed with audit/compliance. | Old log documents exported to CSV, verified, then purged |
-| M2 | `bulkreg.cmd IniCompare` after any kit update, and `bulkreg.cmd Versions`. | No missing keys, versions match `VERSION` |
+| M2 | `bulkreg.cmd Versions`, and the jump database **1. CHECK** (U3). | Every line PASS; CHECK OK; audit database usable |
+
+---
+
+## U. New kit release: update with the jump database
+
+Every release is installed into `bulkreg.nsf` by the **jump database** `BulkReg_Update.nsf`: it imports every library and agent of the kit through **DXL**, compiles and signs them, and adds the new keys to your `bulkreg.ini` without changing your values. No pasting in Designer. Every run is recorded in the **audit database** (`bulkreg_log.nsf`). Do this on a quiet day, never in the middle of a batch or a repair (Runbook 1).
+
+**U0. Once: create the jump database**
+
+| # | Do | OK when |
+|---|---|---|
+| U0.1 | File > Application > New: `BulkReg_Update.nsf`, **local**, template *-Blank-*. ACL: your admin ID **Manager**, -Default- **No Access**. | Database exists |
+| U0.2 | Designer > Code > Script Libraries > New LotusScript Library **`BulkRegUpdate`**: Ctrl+A, paste the whole `lotusscript\jump\BulkRegUpdate.lss`, Ctrl+S. | Saved without errors |
+| U0.3 | New agent **`BulkReg Update\Update from kit`**: Shared, LotusScript, *On event > Action menu selection*, Target *None*. Paste `lotusscript\jump\JumpAgent_UpdateFromKit.lss`, Ctrl+S. | Saved without errors |
+| U0.4 | Sign the database with your admin ID (the one that signs `bulkreg.nsf`). | Signed |
+| U0.5 | First install only (new, empty `bulkreg.nsf`): paste `BulkRegCommon`, `BulkRegAgents` and the agent `BulkReg\01 - Preflight Check` by hand once. The jump database needs them as templates. | All three exist |
+
+Repeat U0.2–U0.4 only when the sync script says `lotusscript/jump` changed.
+
+**Every release**
+
+| # | Do | OK when |
+|---|---|---|
+| U1 | No BulkReg agent running (audit database view *1. Runs*: nothing `RUNNING`); no open batch you still need today (`bulkreg.cmd Batches`). Close Designer. | Quiet |
+| U2 | Pull the kit: `scripts\windows\BulkReg_SyncFromGitHub.ps1 -DryRun`, then without `-DryRun`. | Sync says which `.lss` and ini files changed |
+| U3 | Jump database > Actions > **BulkReg Update\Update from kit** > **1. CHECK**. Answer: kit folder (`C:\BulkReg\kit`), live `bulkreg.ini`, `bulkreg.nsf`, output folder (`C:\BulkReg\update`). They are remembered next time. | **CHECK OK**: every element imports and compiles on a scratch copy; nothing changed. The message says *form and 8 views present* for the audit database |
+| U4 | If the message says the audit database is **not usable**: fix `LogServer` / `LogDb` in `bulkreg.ini` or your access (Author or higher). If it lists **missing views or form**: run *00 - Set Up Log Database* in `bulkreg.nsf`. Then U3 again. | Audit database OK |
+| U5 | Back up `C:\BulkReg\config\bulkreg.ini` (the jump agent also makes `bulkreg.ini.bak.<run>`). | Backup in the ticket |
+| U6 | Run the agent again > **2. UPDATE**. Read the list (*replace* / *NEW* per element, and any element **not in the kit**), type `UPDATE`. | **UPDATE DONE**; design backup `bulkreg_backup_<run>.nsf` next to `bulkreg.nsf` |
+| U7 | In the same run, the **bulkreg.ini** question: read the keys it will add, answer **Yes**. | *N key(s) added, all your values unchanged* |
+| U8 | Close and reopen `bulkreg.nsf`. `bulkreg.cmd Versions`. Audit database view *1. Runs*: the run `16-Update LIVE-PRODUCTION` is `FINISHED`. | Every line PASS |
+| U9 | Pilot the release before production use: one test batch (R0), and what the release notes ask for (README section 6, "What is new"). For 4.7.0: Runbook 1, D6 with `RecoverMaxCreates=10`, and W3 P1–P6 before any live run of agent 15. | Pilot OK |
+
+**If it fails**
+
+| Message | Meaning | Do |
+|---|---|---|
+| `TEST IMPORT FAILED` / `TEST CHECK FAILED` | An element does not import or compile on the scratch copy | Nothing was changed. Open the named `*_log.xml` in the run folder; send it with the report. The scratch copy `bulkreg_updtest_<run>.nsf` is kept for diagnosis: delete it afterwards |
+| `audit database ... cannot be used` | `LogServer` / `LogDb` wrong, server down, or access below Author | Nothing was changed. U4 |
+| `UPDATE FAILED part-way` / `UPDATE INCOMPLETE` | The real import stopped after the scratch test passed | `bulkreg.nsf` may be partly updated. Designer > File > Application > **Replace Design** from `bulkreg_backup_<run>.nsf` (a design copy, **never rename it** to `bulkreg.nsf`), then escalate |
+| `READ-BACK CHECK FAILED` (ini) | The new ini did not read back as expected | Your original `bulkreg.ini` was restored automatically. Use `bulkreg.cmd IniUpgrade` instead and report it |
+| `not a BulkReg tool database` / `backup or scratch copy` | Wrong file chosen as target | Choose the real `bulkreg.nsf` |
+
+Manual paste in Designer still works as a fallback: paste the changed `.lss` files (libraries first: `BulkRegCommon`, `BulkRegAgents`, `BulkRegRecover`, `BulkRegDelete`, `BulkRegDeprov`, then the agents), Tools > Recompile All LotusScript, sign, then `bulkreg.cmd IniUpgrade -Yes`.
 
 ---
 
@@ -133,4 +178,5 @@ DirSync does **not** delete registered users when their AD account is deleted (H
 | 04 shows `REPLICAS_MISSING` after 24 h | AdminP backlog, disk or ACL on the DR server | `tell adminp process all` on that server; check Administration Requests; otherwise Runbook 1, D7 |
 | 04 shows `NOT_IN_VAULT` | Policy or vault problem | **Do not run 03 again for the user.** Check the policy and the vault; escalate to the Domino owner |
 | Notes very slow or hangs after hours | Long single client session | Close Notes completely, reopen, run again. Use smaller `BatchSize` / `MailCreateMaxPerRun` |
+| `bulkreg.cmd Versions` FAILs after a kit pull | `bulkreg.nsf` still has the old code | Section U (jump database) |
 | Unexpected IDs, certificates, or a password/ID file outside its folder | Possible security incident | `bulkreg.cmd Stop`, do not fix it yourself, call the Domino / security owner |

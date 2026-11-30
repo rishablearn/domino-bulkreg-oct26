@@ -12,7 +12,8 @@ Use this runbook when something is wrong or unknown: after a failed or stopped r
 2. **`DryRun=1` all the time.** Switch to `DryRun=0` only for one live step, then straight back to `1`.
 3. **Dry run first, read the plan, then live.** Every live agent asks you to type a word (`REMOVE`, `RECOVER`, `REPAIR`, the batch ID, `DELETEUSERS`). If the plan surprises you, stop.
 4. **Never create a mail file while any cluster member is down.** Never delete a file that holds data without written sign-off.
-5. **Stop cleanly:** `scripts\windows\bulkreg.cmd Stop` (creates `STOP.txt`). Suspected security incident: create `STOP.txt` and call the Domino / security owner. Do not fix it yourself.
+5. **Do not update the code during a repair:** install a new kit (jump database, Runbook 2 section U) before phase A or after phase E.
+6. **Stop cleanly:** `scripts\windows\bulkreg.cmd Stop` (creates `STOP.txt`). Suspected security incident: create `STOP.txt` and call the Domino / security owner. Do not fix it yourself.
 
 **Every status, skip reason and setting used below is explained in the appendix (F) at the end of this runbook.**
 
@@ -22,7 +23,7 @@ Use this runbook when something is wrong or unknown: after a failed or stopped r
 
 | Phase | Steps | Changes anything? | Time (rough) |
 |---|---|---|---|
-| **A. Prepare** | A1–A6 | No | 30 min |
+| **A. Prepare** | A1–A7 | No | 30 min |
 | **B. Check** | B1–B7 | No | 1–2 h |
 | **C. Decide** | C1–C3 | No | 30 min + approvals |
 | **D. Repair** | D1–D9 | **Yes**, in a change window | depends on counts |
@@ -42,6 +43,7 @@ Record every count in the change ticket as you go (table in E4).
 | A4 | On a DC server console: `show cluster`. | All 4 members listed and reachable |
 | A5 | **Backups:** `names.nsf` (fresh) and the folder `C:\BulkReg\`. | Backup IDs in the ticket |
 | A6 | Copy `scripts/linux/bulkreg_list_mailfiles.sh` to each of the 4 RHEL servers, `chmod 755`. | Script on all 4 |
+| A7 | **Code is current and audited:** `bulkreg.cmd Versions` (every line PASS) and the jump database **1. CHECK** (Runbook 2, U3): CHECK OK and *audit database: form and 8 views present*. If the kit is newer than `bulkreg.nsf`, finish Runbook 2 section U **before** starting this runbook, never in the middle of a repair. | Versions PASS, audit database usable |
 
 ---
 
