@@ -310,7 +310,7 @@ Function BRU_ReadKit(kit As String, els() As BRUElem) As Integer
 	Dim ldir As String, f As String, libs List As String, agents() As String, na As Integer, n As Integer
 	Dim order As Variant, i As Integer, j As Integer, t As String, nm As String
 	ldir = kit & "lotusscript" & gUSep
-	If Dir$(ldir & "BulkRegCommon.lss") = "" Then Error 16010, "No lotusscript\BulkRegCommon.lss in the kit folder " & kit
+	If Not BRU_FileExists(ldir & "BulkRegCommon.lss") Then Error 16010, "No lotusscript\BulkRegCommon.lss in the kit folder " & kit
 	ReDim agents(0)
 	f = Dir$(ldir & "*.lss", 0)
 	Do While f <> ""                                ' collect first: no other Dir$ inside this loop
@@ -1016,14 +1016,16 @@ Function BRU_IniMerge(ws As NotesUIWorkspace, tplPath As String, iniPath As Stri
 	Dim ins List As String, i As Long, j As Long, anchor As Long, blk As String, cmt As String, since As String, dToday As String
 	Dim preview As String, ans As Variant, bak As String, outL() As String, no As Long, k As String, tplVer As String, myVer As String
 	Dim fh As Integer, nl As String, chkI List As Long, chkV List As String, bad As String, dummy() As String, dn As Long, tv As String
-	Dim written As Boolean, em As String, seenK List As Boolean
+	Dim written As Boolean, em As String, seenK List As Boolean, stage As String
 	nl = Chr$(10)
 	nAdded = 0
-	If Dir$(tplPath) = "" Then Error 16040, "Kit template not found: " & tplPath
-	If Dir$(iniPath) = "" Then Error 16041, "Your bulkreg.ini not found: " & iniPath
+	Call BRU_Log("ini merge: kit template " & tplPath & " -> your file " & iniPath)
+	stage = "checking that the kit template exists": If Not BRU_FileExists(tplPath) Then Error 16040, "Kit template not found: " & tplPath
+	stage = "checking that your bulkreg.ini exists": If Not BRU_FileExists(iniPath) Then Error 16041, "Your bulkreg.ini not found: " & iniPath
 	If LCase$(tplPath) = LCase$(iniPath) Then Error 16042, "The kit template and your bulkreg.ini are the same file"
-	nt = BRU_ReadLines(tplPath, tl)
-	nm = BRU_ReadLines(iniPath, ml)
+	stage = "reading the kit template " & tplPath: nt = BRU_ReadLines(tplPath, tl)
+	stage = "reading your bulkreg.ini " & iniPath: nm = BRU_ReadLines(iniPath, ml)
+	stage = "comparing the keys"
 	Call BRU_IniKeys(tl, nt, mIdx, mVal, tplVer)            ' (template map only used for its version here)
 	Erase mIdx: Erase mVal
 	' template keys in file order
@@ -1093,10 +1095,11 @@ Function BRU_IniMerge(ws As NotesUIWorkspace, tplPath As String, iniPath As Stri
 		Next
 	End If
 	bak = iniPath & ".bak." & gURun
-	FileCopy iniPath, bak
+	stage = "copying your bulkreg.ini to the backup " & bak: FileCopy iniPath, bak
 	Call BRU_Log("ini backup " & bak)
 	written = True                                              ' from here on an error restores the backup
 	fh = FreeFile()
+	stage = "writing " & iniPath
 	Open iniPath For Output As #fh Charset = "UTF-8"
 	For i = 0 To no - 1
 		Print #fh, outL(i)
@@ -1105,7 +1108,7 @@ Function BRU_IniMerge(ws As NotesUIWorkspace, tplPath As String, iniPath As Stri
 	Call BRU_Log("ini: " & nAdded & " key(s) added:" & nl & preview)
 
 	' read-back check: every template key present, none of your values changed; else restore the backup
-	dn = BRU_ReadLines(iniPath, dummy)
+	stage = "reading back " & iniPath: dn = BRU_ReadLines(iniPath, dummy)
 	Call BRU_IniKeys(dummy, dn, chkI, chkV, tv)
 	For j = 0 To ntk - 1
 		If Not IsElement(chkI(LCase$(tKey(j)))) Then bad = bad & " missing:" & tKey(j)
@@ -1125,7 +1128,7 @@ Function BRU_IniMerge(ws As NotesUIWorkspace, tplPath As String, iniPath As Stri
 	BRU_IniMerge = nAdded & " key(s) added, all your values unchanged; backup " & bak
 	Exit Function
 ErrH:
-	em = "ini update failed: " & Error$ & " (err " & Err & ", line " & Erl & ")"
+	em = "ini update failed while " & BR_UIIf(stage <> "", stage, "starting") & ": " & Error$ & " (err " & Err & ")"
 	On Error Resume Next
 	Close #fh
 	If written Then
@@ -1268,6 +1271,18 @@ Function BRU_Others(db As NotesDatabase, els() As BRUElem, n As Integer) As Stri
 End Function
 
 ' ---------- small helpers ----------
+' True when the file exists. Dir$ raises "Path not found" (err 76) when a folder of the path is missing, instead of
+' returning "": that is caught here.
+Function BRU_FileExists(p As String) As Boolean
+	On Error GoTo ErrH
+	If Trim$(p) = "" Then Exit Function
+	BRU_FileExists = (Dir$(p, 0) <> "")
+	Exit Function
+ErrH:
+	BRU_FileExists = False
+	Exit Function
+End Function
+
 Function BRU_ReadLines(path As String, lines() As String) As Long
 	Dim fh As Integer, txt As String, n As Long
 	ReDim lines(200)
@@ -1284,7 +1299,7 @@ End Function
 
 Function BRU_ReadFirstLine(path As String) As String
 	Dim fh As Integer, txt As String
-	If Dir$(path) = "" Then Exit Function
+	If Not BRU_FileExists(path) Then Exit Function
 	fh = FreeFile()
 	Open path For Input As #fh Charset = "UTF-8"
 	If Not EOF(fh) Then Line Input #fh, txt
@@ -1334,8 +1349,8 @@ Function BRU_AuditOpenFromIni(iniPath As String) As String
 	On Error GoTo ErrH
 	Dim lines() As String, n As Long, idx List As Long, vals List As String, ver As String, srv As String, path As String
 	Set gULdb = Nothing
-	If Dir$(iniPath) = "" Then
-		BRU_AuditOpenFromIni = "bulkreg.ini not found": Exit Function
+	If Not BRU_FileExists(iniPath) Then
+		BRU_AuditOpenFromIni = "bulkreg.ini not found: " & iniPath: Exit Function
 	End If
 	n = BRU_ReadLines(iniPath, lines)
 	Call BRU_IniKeys(lines, n, idx, vals, ver)
