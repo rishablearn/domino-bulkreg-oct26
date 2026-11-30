@@ -318,6 +318,8 @@ Function BR_ToolLabel(toolName As String) As String
 	Case "batchmgr": BR_ToolLabel = "11-BatchManager"
 	Case "removedup": BR_ToolLabel = "12-RemoveDuplicates"
 	Case "recover": BR_ToolLabel = "13-Recover"
+	Case "deleteusers": BR_ToolLabel = "14-DeleteUsers"
+	Case "deprovision": BR_ToolLabel = "15-Deprovision"
 	Case Else: BR_ToolLabel = toolName
 	End Select
 End Function
@@ -325,7 +327,7 @@ End Function
 ' Mode label: only 03 - Register Batch changes Domino, so only it is DRYRUN or LIVE-PRODUCTION
 Function BR_RunModeLabel(toolName As String) As String
 	Select Case LCase$(toolName)
-	Case "register", "repairmail", "auditmaint", "removedup", "recover": BR_RunModeLabel = BR_IIfStr(CfgB("DryRun", True), "DRYRUN", "LIVE-PRODUCTION")
+	Case "register", "repairmail", "auditmaint", "removedup", "recover", "deleteusers", "deprovision": BR_RunModeLabel = BR_IIfStr(CfgB("DryRun", True), "DRYRUN", "LIVE-PRODUCTION")
 	Case "setuplog": BR_RunModeLabel = "SETUP"
 	Case "verify": BR_RunModeLabel = "VERIFY"            ' read-only, except the optional title fix it asks for
 	Case Else: BR_RunModeLabel = "READ-ONLY"
@@ -2111,6 +2113,8 @@ End Function
 '   CHANGES  (default) every row of the actions that change Domino (REGISTER, CREATE_MAIL, REPAIR_MAIL, EXPORT),
 '            plus rows of the read-only actions (PREFLIGHT, BUILD, VERIFY, RECONCILE) that are not plain OK/INFO
 '   PROBLEMS only ERROR / WARN rows
+' 4.7.0: rows of the actions that DELETE or DISABLE users (12 DELETE_DUPLICATE, 14 DELETE_USER, 15 DEPROVISION) always
+' become Audit documents, whatever LogDbAudit says; 13's RECOVER_MAIL / RECOVER_REPLICAS count as changes.
 ' The local audit CSV of the run always gets EVERY row - nothing is lost, only the shared database stays small.
 Function BR_LogAuditWanted(action As String, result As String) As Boolean
 	Dim lvl As String
@@ -2118,12 +2122,17 @@ Function BR_LogAuditWanted(action As String, result As String) As Boolean
 		BR_LogAuditWanted = True
 		Exit Function
 	End If
+	Select Case UCase$(action)
+	Case "DELETE_DUPLICATE", "DELETE_USER", "DEPROVISION"
+		BR_LogAuditWanted = True
+		Exit Function
+	End Select
 	lvl = BR_AuditLevel(result)
 	If lvl <> "INFO" Then
 		BR_LogAuditWanted = True
 	ElseIf gLogDbAudit = "CHANGES" Then
 		Select Case UCase$(action)
-		Case "REGISTER", "CREATE_MAIL", "REPAIR_MAIL", "EXPORT", "STATUS"
+		Case "REGISTER", "CREATE_MAIL", "REPAIR_MAIL", "EXPORT", "STATUS", "RECOVER_MAIL", "RECOVER_REPLICAS"
 			BR_LogAuditWanted = True
 		End Select
 	End If

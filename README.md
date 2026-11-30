@@ -35,8 +35,9 @@ Every action is audited (CSV per run in `C:\BulkReg\audit\` and the central log 
 README.md, RUNBOOKS.html   the two documents
 VERSION                    current release (4.7.0)
 config/        bulkreg.ini, server_mapping.csv               (templates, no secrets)
-lotusscript/   BulkRegCommon, BulkRegAgents, BulkRegRecover, BulkRegDelete   (script libraries: all code)
-               Agent00 ... Agent14                           (one-line agents: Use + Call BR_Run...)
+lotusscript/   BulkRegCommon, BulkRegAgents, BulkRegRecover, BulkRegDelete, BulkRegDeprov   (script libraries: all code)
+               Agent00 ... Agent15                           (one-line agents: Use + Call BR_Run...)
+lotusscript/jump/  BulkRegUpdate + JumpAgent_UpdateFromKit  code of the jump database BulkReg_Update.nsf (DXL updater)
 scripts/windows/  bulkreg.cmd + bulkreg.ps1                  helper (Check, DryRun, Batches, Stop, Versions ...)
                   BulkReg_ClusterReconcile.ps1               cross-cluster mail report (read-only)
                   BulkReg_ListMailFiles.ps1                  mail-file list of a Windows mail server (read-only)
@@ -69,6 +70,7 @@ archive/          older documents and retired scripts
 | 12 - Remove Duplicates | Removes unregistered full duplicates from `_duplicates.csv`; type `REMOVE` | **Yes** |
 | 13 - Recover Users | Checks every user and repairs: mail files, cut-off files, stale batches, replicas; type `RECOVER` | **Yes** |
 | 14 - Delete Users | Deletes failed, unregistered users you list; type `DELETEUSERS` | **Yes** |
+| 15 - Deprovision AD Leavers | Registered users deleted in AD: disable (deny group), delete after a grace period, reinstate if back; type `DEPROVISION` | **Yes** |
 
 `DryRun=1` in `bulkreg.ini` makes every agent report only. Each live run asks you to type a word. Create `STOP.txt` in the batch folder (`bulkreg.cmd Stop`) to stop any chunked run cleanly; run the agent again to resume.
 
@@ -86,7 +88,9 @@ Click-by-click detail for every step: `archive/docs/html/BulkReg_Admin_Guide.htm
 | 4 | **Configure:** copy `config\bulkreg.ini` and `config\server_mapping.csv` to `C:\BulkReg\config\` and fill them (section 5). `bulkreg.cmd Check` | No `<PLACEHOLDER>`, `DryRun=1` |
 | 5 | **Log database:** create `bulkreg_log.nsf` (template -Blank-) on a server; operators get Author + Create documents, no Delete. Set `LogServer` / `LogDb` | Opens from the workstation |
 | 6 | **Tool database:** create `bulkreg.nsf` **locally** on the workstation, locally encrypted, only your admin ID in the ACL | Exists |
-| 7 | **Code (Designer):** create the script libraries in this order, each by pasting the whole `.lss` file: `BulkRegCommon`, `BulkRegAgents`, `BulkRegRecover`, `BulkRegDelete`. Then one agent per `lotusscript\AgentNN_*.lss` file, named exactly as in its header (`BulkReg\01 - Preflight Check` …), Shared, *On event > Action menu selection*, Target *None*. Never use `\|` in a name. **Tools > Recompile All LotusScript**, sign the database | Compiles without errors, signed |
+| 7 | **Code, by hand only once (Designer):** in `bulkreg.nsf` create the script libraries `BulkRegCommon`, then `BulkRegAgents` (paste each whole `.lss` file), and **one** agent, `BulkReg\01 - Preflight Check` (paste `Agent01_Preflight.lss`; Shared, *On event > Action menu selection*, Target *None*; never `\|` in a name). They compile in this order and serve as DXL templates for everything else | All three saved without errors |
+| 7a | **Jump database (once):** create `BulkReg_Update.nsf` as in section 6.1 | Exists |
+| 7b | **Install the rest through DXL:** jump database > Actions > *BulkReg Update\Update from kit* > **1. CHECK**, then **2. UPDATE** (section 6.2). It imports every library and agent of the kit, compiles and signs them | Report says UPDATE DONE |
 | 8 | **First start:** run 00 (log views) and 06 (welcome page) once; accept the execution security alert for your admin ID only | Views and welcome page present |
 | 9 | **Pilot:** follow `RUNBOOKS.html`, Runbook 2, step R0 (2 test users, whole sequence) | Both users `REGISTERED`, `IN_VAULT`, `MAILFILE_OK`, `REPLICAS_OK` |
 
@@ -116,6 +120,19 @@ After the pilot, daily work follows `RUNBOOKS.html`.
 | `PartitionCount`, `PartitionIndex` | `1`, `1` | Only change when several machines register in parallel |
 | `RecoverCheckReplicas` | `0` | `1` only during reconciliation (Runbook 1) |
 
+### Users deleted in Active Directory (agent 15)
+
+DirSync does not delete **registered** users when their AD account is deleted (HCL 14.5); it marks them at its next full resync. Agent 15 reads only those Domino-side marks (it never connects to AD) and works in two stages:
+
+| Stage | What happens | Reversible |
+|---|---|---|
+| **DISABLE** (first run after the AD deletion) | Name added to `DeprovDenyGroup` (Deny List only, in *Not access server* on every server); Person document marked `BRDeprovState=DISABLED` | Yes: automatically if the user is back in AD, or by hand |
+| **DELETE** (after `DeprovGraceDays`, default 30) | AdminP Delete User: Person document, group memberships, **mail file on every replica** (`DeprovMailAction=2`), ID in the vault **marked inactive** (`DeprovVaultAction=0`); the name stays in the deny group | No: backups only |
+
+**Safeguards:** dry run first and the word `DEPROVISION`; a **mass-change brake** (`DeprovStopPercent=2`: if more than 2 % of registered DirSync users look deleted at once, nothing is changed); a grace period with automatic reinstatement; a re-check of every user right before each change; caps per run; only users that BulkReg itself registered (`DeprovRequireBulkRegRecord=1`), so a Domino-native account that looks the same is never touched; the deny group must be of type Deny List only; `DeprovProtectGroup` for service accounts, administrators and legal hold; no flat or ambiguous names; no mail path shared with another Person document; a DXL snapshot before every change.
+
+**Before the first live run:** DirSync's own *"Create Admin Delete request for registered Domino users upon Active Directory delete"* must stay **No**. Mail deletion needs **legal/compliance approval**. The detection rule must be **piloted** on test accounts (the default is based on a Domino 11 community report, not on HCL documentation). Steps: `RUNBOOKS.html`, Runbook 2, W3.
+
 After a kit update: `bulkreg.cmd IniCompare` shows missing keys, `bulkreg.cmd IniUpgrade -Yes` adds them with comments. Your values are never changed.
 
 **Last name:** `LastName = <LastNameField> + <LastNameSeparator> + <short name>`, upper case, e.g. JobTitle `SGT ABC XXZ` + `11100OPS` → `SGT ABC XXZ 11100OPS`. `LastNameSeparator=SPACE` gives one blank. Users registered earlier are never renamed.
@@ -144,18 +161,49 @@ Wave 2  catch-all  *;*;DominoADMail2/Demo;;;;;   -> 3 batches (1000+1000+500)
 
 ---
 
-## 6. Upgrade to 4.7.0 (from 4.6.0)
+## 6. Updating bulkreg.nsf: the jump database (DXL)
 
-1. Pull the kit: `scripts\windows\BulkReg_SyncFromGitHub.ps1 -DryRun`, then without `-DryRun`.
-2. Designer: re-paste, in this order, `BulkRegCommon`, `BulkRegAgents`, `BulkRegRecover`, `BulkRegDelete` (create it if new), and the agent `BulkReg\14 - Delete Users` (new). The other agents changed only in their header comment: re-pasting them is optional.
-3. **Tools > Recompile All LotusScript**, re-sign the database.
-4. `bulkreg.cmd IniCompare`, then `bulkreg.cmd IniUpgrade -Yes` (adds the `DeleteUser*` keys).
-5. `bulkreg.cmd Versions`: every line PASS.
-6. Pilot on 2–3 test users: Runbook 1, D6 with `RecoverMaxCreates=10`.
+Every release is installed by one agent in a small separate database, **BulkReg_Update.nsf** (the "jump" database). It reads the kit folder, imports every library and agent into `bulkreg.nsf` through **DXL**, compiles and signs them, and adds the new keys to your `bulkreg.ini`. No pasting in Designer.
+
+### 6.1 Create the jump database (once)
+
+| # | Do |
+|---|---|
+| 1 | File > Application > New: `BulkReg_Update.nsf`, **local**, template *-Blank-*. ACL: your admin ID **Manager**, -Default- **No Access**. |
+| 2 | Designer > Code > Script Libraries > New LotusScript Library, name **`BulkRegUpdate`**: Ctrl+A, paste the whole `lotusscript\jump\BulkRegUpdate.lss`, Ctrl+S. |
+| 3 | New agent **`BulkReg Update\Update from kit`**: Shared, LotusScript, *On event > Action menu selection*, Target *None*. Paste `lotusscript\jump\JumpAgent_UpdateFromKit.lss`, Ctrl+S. |
+| 4 | Sign the database with your admin ID (the ID that also signs `bulkreg.nsf`). |
+
+The jump database only changes when `lotusscript\jump\` changes (then repeat steps 2–4).
+
+### 6.2 Every release (example: 4.6.0 → 4.7.0)
+
+| # | Do | Result |
+|---|---|---|
+| 1 | Pull the kit: `scripts\windows\BulkReg_SyncFromGitHub.ps1 -DryRun`, then without `-DryRun`. Close Designer; no BulkReg agent running. | Kit folder current |
+| 2 | Jump database > Actions > **BulkReg Update\Update from kit** > **1. CHECK**. Give the kit folder, your live `bulkreg.ini`, `bulkreg.nsf` and an output folder (remembered next time). | *CHECK OK*: every element imports and compiles on a **scratch copy**; nothing changed. The message also shows whether the audit database is usable |
+| 3 | Run it again > **2. UPDATE**, type `UPDATE`. | Design backup `bulkreg_backup_<run>.nsf`, all libraries and agents imported, compiled, signed and verified |
+| 4 | In the same run, answer **Yes** to the bulkreg.ini question. | Missing keys added with their comments; your values unchanged (backup `bulkreg.ini.bak.<run>`, read-back check) |
+| 5 | `bulkreg.cmd Versions`. Close and reopen `bulkreg.nsf`. | Every line PASS |
+| 6 | Pilot the release: Runbook 1, D6 with `RecoverMaxCreates=10`; agent 15: Runbook 2, W3, P1–P6. | — |
+
+**How it stays safe:** the kit's DXL is built from each element's **own** DXL exported from `bulkreg.nsf` (only the code is replaced: agent trigger and target stay as they are; a new element copies a sibling). Everything is first imported into a **scratch copy**: any import or compile error stops the run before `bulkreg.nsf` is touched. A design backup comes next, then the real import (libraries first, in dependency order), signing with your ID and a check that every element exists. DXL files, importer logs and a report stay in `C:\BulkReg\update\<run>\`. Only `lotusscript\*.lss` is imported (never `archive\` or `jump\`), and only into a database that already contains `BulkRegCommon`.
+
+**The audit database is part of every run:** the jump agent opens the separate audit (central log) database named by `LogServer` / `LogDb` in your `bulkreg.ini`. **UPDATE** and **bulkreg.ini only** refuse to start (nothing changed) unless it opens with at least **Author** access. Every run, CHECK included, is recorded there in the agents' own format: one **Run** document (tool `Update`, status, summary, kit version, run folder) in view *1. Runs*, and one **Entry** per report line in *8. Full log* (warnings and errors also in *6. Problems*). It also checks that the form `BRLogEntry` and the 8 BulkReg views exist and tells you to run *00 - Set Up Log Database* if any is missing.
+
+**bulkreg.ini is never rebuilt:** only keys that your file lacks are inserted, each after the key that precedes it in the kit template, with the template's comment. Every existing line stays as it is. The same logic as `bulkreg.cmd IniUpgrade -Yes`; *3. bulkreg.ini only* runs just this step.
+
+**If something goes wrong:** a failed CHECK leaves the scratch copy for diagnosis and changes nothing. A failed UPDATE names the element; the design before the run is in `bulkreg_backup_<run>.nsf` (Designer: *Replace Design* from it, or rename it to `bulkreg.nsf`). Manual paste in Designer still works as before.
+
+> **Not yet run against Domino.** HCL documents the importer options used (`CompileLotusScript`, `DesignImportOption=6`, `NotesDatabase.Sign`) but not the DXL layout of LotusScript; that is why the element's own DXL is the template and the scratch import comes first. Do the first CHECK on a copy of `bulkreg.nsf` if you want to be extra careful.
 
 **What is new in 4.7.0:**
 - **Agents 08 and 13 never create a mail file that another cluster member still holds**, and never create one while a member does not answer (`HOME_MISSING_COPY_ELSEWHERE`, `MEMBER_UNREACHABLE`). Before, a lost home copy could be replaced by an unrelated empty database.
 - **Agent 14 - Delete Users** (failed, unregistered users from a CSV you approve).
+- **Agent 15 - Deprovision AD Leavers** (registered users deleted in AD: disable, grace period, delete; section 5).
+- **Jump database `BulkReg_Update.nsf`**: updates `bulkreg.nsf` through DXL (scratch test, backup, import, compile, sign) and adds new `bulkreg.ini` keys in place (section 6). It needs the audit database and records every run there.
+- **Audit database:** successful deletions, disables and reinstatements (agents 12, 14, 15) are now always recorded as Audit documents; before, the default `LogDbAudit=CHANGES` left them in the local CSV only. 13's mail and replica changes count as changes.
+- Agent 12 now passes vault action 2 (`VAULT_RETAIN`) as its comment always intended; it passed 0, which HCL documents as "mark inactive". The audit folder of agents 14 and 15 is now labelled `DRYRUN` / `LIVE-PRODUCTION` instead of `READ-ONLY`.
 - **Cross-cluster mail report** `BulkReg_ClusterReconcile.ps1`; the Linux listing script follows symlinked mail folders.
 - Compile fix in `BulkRegDelete` (`Choose` does not exist in LotusScript). All files carry 4.7.0.
 - Documentation reduced to this README and `RUNBOOKS.html`.
@@ -184,6 +232,7 @@ Full release history: `archive/docs/CHANGELOG.md` and `git log`.
 
 - Batch files, ID files, passwords, audit logs and reconciliation reports contain personal data or secrets. They live in `C:\BulkReg\` (restricted) and are blocked by `.gitignore`. Never commit or e-mail them.
 - Initial passwords in `C:\BulkReg\secure\`: hand over through your secure process, then `bulkreg.cmd PurgeSecrets`.
+- **Audit database** (`bulkreg_log.nsf`, `LogServer` / `LogDb`): on a server, operators Author + Create documents, **no Delete**; every agent stops before doing anything if it cannot be opened. It receives one Run document per run and the audit rows chosen by `LogDbAudit` (default `CHANGES`). Since 4.7.0 every row of agents 12, 14 and 15 (users removed, deleted, disabled, reinstated) is recorded whatever `LogDbAudit` says, and so is every run of the jump database (section 6). The local audit CSV of each run always has every row.
 - Retention (`LogEntryRetentionDays`, `LogAuditRetentionDays`, `AuditFolderRetentionDays`) are defaults: agree them with audit/compliance before running agent 10 live.
 - Suspected security incident (unexpected IDs or certificates, a password or ID file outside its folder): `bulkreg.cmd Stop` and call the Domino / security owner. Do not fix it yourself.
 
@@ -192,6 +241,6 @@ Full release history: `archive/docs/CHANGELOG.md` and `git log`.
 ## 9. Keeping the kit in Git
 
 **Mac (where the kit is edited):** `scripts/mac/sync_to_github.sh` rebuilds `RUNBOOKS.html`, checks for secrets, commits and pushes (`--dry-run` to preview).
-**Windows (admin workstation):** `scripts\windows\BulkReg_SyncFromGitHub.ps1 -DryRun`, then without `-DryRun`; it lists the `.lss` files to re-paste into Designer.
+**Windows (admin workstation):** `scripts\windows\BulkReg_SyncFromGitHub.ps1 -DryRun`, then without `-DryRun`; it lists the changed `.lss` files; install them with the jump database (section 6.2) - not by pasting into Designer.
 
 **Editing the runbooks:** change `scripts/docs/RUNBOOK-1-check-reconcile-repair.md` or `RUNBOOK-2-daily-operations.md`, then run `python3 scripts/docs/build_runbooks.py` (needs `pip install markdown`). Never edit `RUNBOOKS.html` by hand.

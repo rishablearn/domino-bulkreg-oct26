@@ -1,0 +1,1164 @@
+'=====================================================================
+' Script Library : BulkRegUpdate           Version 4.7.0  (not compiled, not run against Domino)
+' Purpose        : The code of the JUMP database BulkReg_Update.nsf. One agent updates bulkreg.nsf from the kit folder
+'                  through DXL (no more pasting libraries and agents in Designer) and adds new keys to bulkreg.ini
+'                  without rewriting your values.
+' Self-contained : uses NO other BulkReg library (bulkreg.nsf is the database it changes).
+' Runs in        : HCL Domino Administrator / Notes client on WINDOWS, with the ID that signs bulkreg.nsf.
+'
+' HOW TO INSTALL (once): create BulkReg_Update.nsf locally (template -Blank-), ACL: only your admin ID (Manager), -Default-
+'                  No Access. Designer > Script Libraries > New LotusScript Library "BulkRegUpdate": paste this WHOLE file.
+'                  New agent "BulkReg Update\Update from kit" (Shared, Action menu selection, Target None): paste
+'                  lotusscript/jump/JumpAgent_UpdateFromKit.lss. Sign the database. Details: README.md section 6.
+'
+' WHAT "UPDATE" DOES, IN THIS ORDER (it stops at the first problem; bulkreg.nsf is only touched after the scratch test passed):
+'   1. Reads the kit: <kit>\VERSION, <kit>\lotusscript\BulkReg*.lss (libraries) and Agent*.lss (agents; the name comes
+'      from the line "' Agent name : ..."). Files in subfolders (archive, jump) are never imported.
+'   2. Opens bulkreg.nsf and refuses anything that is not a BulkReg tool database (library BulkRegCommon must exist) or
+'      is this jump database.
+'   3. For every element it builds DXL from the element's OWN current DXL (exported from bulkreg.nsf): only the
+'      <code> blocks are replaced, everything else (agent trigger, target, flags) is kept. A new element uses an existing
+'      sibling as template (library: BulkRegCommon, agent: the first BulkReg agent). The source is split into the
+'      Designer events (Options, Declarations, one event per Sub/Function, Initialize/Terminate).
+'   4. TEST: imports everything into a SCRATCH COPY of bulkreg.nsf (CreateCopy) with CompileLotusScript=True, libraries
+'      first in dependency order. Any import or compile problem stops the run: bulkreg.nsf is not touched.
+'   5. BACKUP: a design copy bulkreg_backup_<run>.nsf next to bulkreg.nsf.
+'   6. Imports into bulkreg.nsf (DesignImportOption = replace else create), signs each imported element with YOUR ID
+'      (NotesDatabase.Sign with its note ID: data documents are never re-signed), checks every element and the version.
+'   7. bulkreg.ini: adds the keys of the kit template that your file lacks, each after the key that precedes it in the
+'      template, with its comment. Your lines and values are never changed. Backup first, read-back check, automatic
+'      restore if the check fails. (The same logic as  bulkreg.cmd IniUpgrade.)
+'   Every DXL file, importer log and a report are kept in <UpdateDir>\<run>\ (default C:\BulkReg\update\).
+'
+' AUDIT DATABASE (the separate central log database, LogServer / LogDb of YOUR bulkreg.ini, e.g. bulkreg_log.nsf):
+'   - UPDATE and "bulkreg.ini only" refuse to start unless it can be opened with at least Author access: every change
+'     to bulkreg.nsf or bulkreg.ini is recorded there, as every BulkReg agent records its runs.
+'   - Every run (also CHECK) writes one Run document (Tool "Update", status, summary, kit version, run folder) and one
+'     Entry document per report line, in the same format as the agents (form BRLogEntry), so it shows in the log views.
+'   - The form BRLogEntry and the 8 BulkReg log views are checked; anything missing is reported (agent 00 creates them).
+'
+' HCL facts used (Designer 14.5 help): NotesDXLImporter.CompileLotusScript (default True: compiles imported LotusScript),
+'   DesignImportOption DXLIMPORTOPTION_REPLACE_ELSE_CREATE = 6 (match by type and name/alias), NotesDatabase.Sign
+'   (documentType DBSIGN_DOC_ALL = 32767, signs with the current user's ID, client only). The DXL layout of LotusScript is
+'   NOT documented by HCL: that is why the element's own exported DXL is the template and step 4 proves the import first.
+'=====================================================================
+'#####################################################################
+' --- part 1: (Options) ---
+'#####################################################################
+Option Public
+Option Declare
+'#####################################################################
+' --- part 2: (Declarations) ---
+'#####################################################################
+Const BRU_VERSION = "4.7.0"
+Const BRU_IMPORT_REPLACE_ELSE_CREATE = 6
+Const BRU_SIGN_ALL = 32767             ' with a note ID: signs only that design element (never the data documents)
+Const BRU_LIB_ORDER = "BulkRegCommon,BulkRegAgents,BulkRegRecover,BulkRegDelete,BulkRegDeprov"
+Const BRU_LOG_VIEWS = "BulkReg\1. Runs - by date|BulkReg\2. Batches - by batch, tool, result|BulkReg\3. Users - by name|BulkReg\4. Results - by result, batch|BulkReg\5. Home servers - by server, batch|BulkReg\6. Problems - errors, failures, skipped|BulkReg\7. Skipped - no Internet address|BulkReg\8. Full log - by run"
+Const BRU_ACL_AUTHOR = 3
+
+Dim gUS As NotesSession
+Dim gURun As String             ' run id yyyymmdd-hhnnss
+Dim gUDir As String             ' <UpdateDir>\<run>\
+Dim gUReport As String          ' report file
+Dim gUSep As String
+Dim gULdb As NotesDatabase      ' the separate audit (central log) database
+Dim gUMode As String            ' CHECK | LIVE-PRODUCTION | INI-UPDATE
+Dim gUKitVer As String
+Dim gUStart As Variant
+Dim gUNote As String            ' audit database note shown with the result
+Dim gULines() As String         ' report lines of this run (become Entry documents)
+Dim gUNL As Integer
+
+' one element of the kit
+Type BRUElem
+	Kind As String              ' LIB | AGENT
+	ElName As String            ' design element name (library name / agent name)
+	Path As String              ' full path of the .lss file
+	NoteID As String            ' note ID in bulkreg.nsf ("" = new)
+	Dxl As String               ' DXL to import
+End Type
+
+'#####################################################################
+' --- part 3: Subs and Functions ---
+'#####################################################################
+Sub BRU_Run()
+	On Error GoTo ErrH
+	Dim ws As NotesUIWorkspace, jdb As NotesDatabase, prof As NotesDocument, ans As Variant, choice As String
+	Dim kit As String, target As String, iniPath As String, upd As String, kitVer As String
+	Dim tdb As NotesDatabase, els() As BRUElem, n As Integer, i As Integer, msg As String, em As String
+	Dim scratch As NotesDatabase, scratchPath As String, backupPath As String, res As String, nIni As Long, iniMsg As String
+	Dim opts(2) As String, auditMsg As String, v As String
+
+	Set gUS = New NotesSession
+	Set ws = New NotesUIWorkspace
+	Set gULdb = Nothing: gUNote = "": gUNL = 0: gUMode = "": gUKitVer = "": gUReport = "": gUStart = Now
+	Set jdb = gUS.CurrentDatabase
+	gURun = Format$(Now, "yyyymmdd-hhnnss")
+	gUSep = "\"
+	Set prof = jdb.GetProfileDocument("BRUSettings")
+
+	opts(0) = "1. CHECK only: build and test-import into a scratch copy (bulkreg.nsf and bulkreg.ini unchanged)"
+	opts(1) = "2. UPDATE bulkreg.nsf from the kit, then add new keys to bulkreg.ini"
+	opts(2) = "3. bulkreg.ini only: add the new keys of the kit template"
+	ans = ws.Prompt(PROMPT_OKCANCELLIST, "BulkReg Update " & BRU_VERSION, "What do you want to do?" & Chr$(10) & _
+	"Close Designer and make sure no BulkReg agent is running.", opts(0), opts)
+	If IsEmpty(ans) Then Exit Sub
+	choice = Left$(CStr(ans), 1)
+
+	' ---------- paths (remembered in this database) ----------
+	kit = BRU_AskPath(ws, prof, "Kit", "Kit folder (the one that contains VERSION and lotusscript\):", "C:\BulkReg\kit")
+	If kit = "" Then Exit Sub
+	iniPath = BRU_AskPath(ws, prof, "Ini", "Your LIVE bulkreg.ini:", "C:\BulkReg\config\bulkreg.ini")
+	If iniPath = "" Then Exit Sub
+	If choice <> "3" Then
+		target = BRU_AskPath(ws, prof, "Target", "bulkreg.nsf to update (local path, as in File > Open):", "bulkreg.nsf")
+		If target = "" Then Exit Sub
+	End If
+	upd = BRU_AskPath(ws, prof, "UpdateDir", "Folder for the DXL files, logs and report:", "C:\BulkReg\update")
+	If upd = "" Then Exit Sub
+	Call prof.Save(True, False)
+
+	If Right$(kit, 1) <> gUSep Then kit = kit & gUSep
+	If Right$(upd, 1) <> gUSep Then upd = upd & gUSep
+	Call BRU_MkDirs(upd)
+	gUDir = upd & gURun & gUSep
+	Call BRU_MkDirs(gUDir)
+	gUReport = gUDir & "report.txt"
+	kitVer = BRU_ReadFirstLine(kit & "VERSION")
+	If kitVer = "" Then Error 16001, "No VERSION file in " & kit & ": is this the kit folder?"
+	Call BRU_Log("BulkReg Update " & BRU_VERSION & " run " & gURun & " by " & gUS.UserName & " | kit " & kit & " (" & kitVer & ")")
+	gUKitVer = kitVer
+	gUStart = Now
+	Select Case choice
+	Case "1"
+		gUMode = "CHECK"
+	Case "2"
+		gUMode = "LIVE-PRODUCTION"
+	Case Else
+		gUMode = "INI-UPDATE"
+	End Select
+
+	' ---------- the separate audit database: required before anything is changed ----------
+	auditMsg = BRU_AuditOpenFromIni(iniPath)
+	If auditMsg <> "" Then
+		If choice <> "1" Then Error 16050, "The audit database (LogServer / LogDb in " & iniPath & ") cannot be used: " & auditMsg & _
+		". Every change to bulkreg.nsf or bulkreg.ini is recorded there, as for every BulkReg agent: fix the setting or your access (Author or higher), then run again. Nothing was changed"
+		gUNote = "WARNING: audit database not usable (" & auditMsg & "): an UPDATE would refuse to start."
+	Else
+		v = BRU_AuditDesignCheck(gULdb)
+		If v <> "" Then
+			gUNote = "Audit database " & gULdb.Server & "!!" & gULdb.FilePath & ": " & v & " missing. Run 00 - Set Up Log Database in bulkreg.nsf (it creates the form and the views)."
+		Else
+			gUNote = "Audit database " & gULdb.Server & "!!" & gULdb.FilePath & ": form and 8 views present; this run is recorded there."
+		End If
+	End If
+	Call BRU_Log(gUNote)
+
+	' ---------- 3: ini only ----------
+	If choice = "3" Then
+		res = BRU_IniMerge(ws, kit & "config" & gUSep & "bulkreg.ini", iniPath, nIni)
+		Call BRU_Log("ini: " & res)
+		Call BRU_Done(res & Chr$(10) & Chr$(10) & "Report: " & gUReport, 64)
+		Exit Sub
+	End If
+
+	' ---------- read the kit and open bulkreg.nsf ----------
+	n = BRU_ReadKit(kit, els)
+	Set tdb = New NotesDatabase("", "")
+	If Not tdb.Open("", target) Then Error 16002, "Cannot open " & target & " (local)."
+	If tdb.ReplicaID = jdb.ReplicaID Then Error 16003, "The target is this update database itself."
+	If InStr(LCase$(tdb.FilePath), "bulkreg_backup_") > 0 Or InStr(LCase$(tdb.FilePath), "bulkreg_updtest_") > 0 Then Error 16008, "The target is a backup or scratch copy made by this agent: " & tdb.FilePath
+	Call BRU_FindExisting(tdb, els, n)
+	If BRU_FindElem(els, n, "LIB", "BulkRegCommon") < 0 Then Error 16004, "Internal: the kit has no BulkRegCommon.lss"
+	If els(BRU_FindElem(els, n, "LIB", "BulkRegCommon")).NoteID = "" Then Error 16005, target & _
+	" has no script library BulkRegCommon: it is not a BulkReg tool database (or it is empty). First install: paste BulkRegCommon and one agent by hand once (README.md section 4), then run this again."
+	Call BRU_Log("target " & tdb.FilePath & " | current version " & BRU_TargetVersion(tdb, els, n) & " -> " & kitVer)
+
+	' ---------- build the DXL of every element ----------
+	For i = 0 To n - 1
+		els(i).Dxl = BRU_BuildDxl(tdb, els, n, i)
+		Call BRU_WriteFile(gUDir & Format$(i + 1, "00") & "_" & BRU_SafeName(els(i).ElName) & ".dxl", els(i).Dxl)
+	Next
+	Call BRU_Log(n & " DXL files written to " & gUDir)
+
+	' ---------- 4: test import into a scratch copy ----------
+	scratchPath = BRU_SiblingPath(tdb.FilePath, "bulkreg_updtest_" & gURun & ".nsf")
+	Set scratch = tdb.CreateCopy("", scratchPath)
+	If scratch Is Nothing Then Error 16006, "Could not create the scratch copy " & scratchPath
+	Call BRU_Log("scratch copy " & scratchPath)
+	res = BRU_ImportAll(scratch, els, n, "TEST")
+	If res <> "" Then
+		Call BRU_Done("TEST IMPORT FAILED - bulkreg.nsf was NOT changed." & Chr$(10) & res & Chr$(10) & Chr$(10) & _
+		"The scratch copy is kept for diagnosis: " & scratchPath & Chr$(10) & "Logs and DXL: " & gUDir, 16)
+		Exit Sub
+	End If
+	res = BRU_VerifyImported(scratch, els, n, kitVer)
+	If res <> "" Then
+		Call BRU_Done("TEST CHECK FAILED - bulkreg.nsf was NOT changed." & Chr$(10) & res & Chr$(10) & Chr$(10) & _
+		"The scratch copy is kept for diagnosis: " & scratchPath & Chr$(10) & "Logs and DXL: " & gUDir, 16)
+		Exit Sub
+	End If
+	Call BRU_Log("test import OK: " & n & " elements imported, compiled and re-read from the scratch copy")
+
+	If choice = "1" Then
+		Call BRU_RemoveDb(scratch, scratchPath)
+		Call BRU_Done("CHECK OK: all " & n & " elements of kit " & kitVer & " import and compile cleanly (tested on a scratch copy, now removed)." & Chr$(10) & _
+		"Nothing was changed. Run again and choose 2 to update." & Chr$(10) & Chr$(10) & "Report: " & gUReport, 64)
+		Exit Sub
+	End If
+	Call BRU_RemoveDb(scratch, scratchPath)
+
+	' ---------- confirmation ----------
+	msg = "The test import into a scratch copy succeeded." & Chr$(10) & Chr$(10) & _
+	"bulkreg.nsf (" & tdb.FilePath & ") will now get " & n & " design elements from kit " & kitVer & ":" & Chr$(10) & BRU_ElemList(els, n) & Chr$(10) & _
+	BRU_Others(tdb, els, n) & _
+	"A design backup is made first. The imported elements are then signed with your ID (" & gUS.UserName & ")." & Chr$(10) & Chr$(10) & "Type UPDATE to continue:"
+	ans = ws.Prompt(PROMPT_OKCANCELEDIT, "BulkReg Update - confirm", msg, "")
+	If IsEmpty(ans) Then ans = ""
+	If Trim$(CStr(ans)) <> "UPDATE" Then
+		Call BRU_Done("Cancelled: nothing was changed.", 64)
+		Exit Sub
+	End If
+
+	' ---------- 5: backup, 6: import, sign, verify ----------
+	backupPath = BRU_SiblingPath(tdb.FilePath, "bulkreg_backup_" & gURun & ".nsf")
+	If tdb.CreateCopy("", backupPath) Is Nothing Then Error 16007, "Could not create the backup copy " & backupPath & ": nothing was changed"
+	Call BRU_Log("backup copy " & backupPath)
+	res = BRU_ImportAll(tdb, els, n, "LIVE")
+	If res <> "" Then
+		Call BRU_Done("UPDATE FAILED part-way: " & res & Chr$(10) & Chr$(10) & "bulkreg.nsf may be partly updated. Its design before the run is in " & backupPath & _
+		" (a DESIGN copy, no documents: Designer > File > Application > Replace Design from it; do not rename it to bulkreg.nsf). Logs: " & gUDir, 16)
+		Exit Sub
+	End If
+	Call BRU_FindExisting(tdb, els, n)
+	For i = 0 To n - 1
+		If els(i).NoteID <> "" Then Call tdb.Sign(BRU_SIGN_ALL, False, els(i).NoteID, True)
+	Next
+	Call BRU_Log("imported elements signed one by one with " & gUS.UserName & " (data documents untouched)")
+	res = BRU_VerifyImported(tdb, els, n, kitVer)
+	If res <> "" Then
+		Call BRU_Done("UPDATE INCOMPLETE: " & res & Chr$(10) & "Design backup (design only): " & backupPath & ". Logs: " & gUDir, 16)
+		Exit Sub
+	End If
+	Call BRU_Log("verified: all " & n & " elements present with the kit's code, version " & kitVer)
+
+	' ---------- 7: ini ----------
+	iniMsg = BRU_IniMerge(ws, kit & "config" & gUSep & "bulkreg.ini", iniPath, nIni)
+	Call BRU_Log("ini: " & iniMsg)
+	Call BRU_Done("UPDATE DONE: bulkreg.nsf now has kit " & kitVer & " (" & n & " elements imported, compiled and signed)." & Chr$(10) & _
+	"Backup of the old design (design only): " & backupPath & Chr$(10) & "bulkreg.ini: " & iniMsg & Chr$(10) & Chr$(10) & _
+	"Next: close and reopen bulkreg.nsf, run  bulkreg.cmd Versions , then the pilot of the release." & Chr$(10) & "Report: " & gUReport, 64)
+	Exit Sub
+ErrH:
+	em = Error$ & " (err " & Err & ", line " & Erl & ")"
+	If backupPath <> "" Then em = em & Chr$(10) & "bulkreg.nsf may be partly updated. Its design before the run (design only, no documents) is in " & backupPath & ": Designer > File > Application > Replace Design from it."
+	On Error Resume Next
+	Call BRU_Log("ABORTED: " & em)
+	Call BRU_Done("BulkReg Update stopped: " & em & Chr$(10) & BR_UIIf(gUReport <> "", "Report: " & gUReport, ""), 16)
+	Exit Sub
+End Sub
+
+Function BR_UIIf(c As Boolean, a As String, b As String) As String
+	If c Then BR_UIIf = a Else BR_UIIf = b
+End Function
+
+' ---------- the kit ----------
+' Libraries in dependency order (BRU_LIB_ORDER first, any other BulkReg*.lss after them), then Agent*.lss by file name.
+Function BRU_ReadKit(kit As String, els() As BRUElem) As Integer
+	Dim ldir As String, f As String, libs List As String, agents() As String, na As Integer, n As Integer
+	Dim order As Variant, i As Integer, j As Integer, t As String, nm As String
+	ldir = kit & "lotusscript" & gUSep
+	If Dir$(ldir & "BulkRegCommon.lss") = "" Then Error 16010, "No lotusscript\BulkRegCommon.lss in the kit folder " & kit
+	ReDim agents(0)
+	f = Dir$(ldir & "*.lss", 0)
+	Do While f <> ""                                ' collect first: no other Dir$ inside this loop
+		If LCase$(f) = "bulkregupdate.lss" Then
+			Call BRU_Log("WARNING: " & f & " (the jump database code) is not imported into bulkreg.nsf")
+		ElseIf LCase$(Left$(f, 7)) = "bulkreg" Then
+			libs(LCase$(f)) = f
+		ElseIf LCase$(Left$(f, 5)) = "agent" Then
+			ReDim Preserve agents(na)
+			agents(na) = f: na = na + 1
+		End If
+		f = Dir$()
+	Loop
+	ReDim els(0)
+	order = Split(BRU_LIB_ORDER, ",")
+	For i = 0 To UBound(order)
+		If IsElement(libs(LCase$(order(i)) & ".lss")) Then
+			Call BRU_AddElem(els, n, "LIB", CStr(order(i)), ldir & libs(LCase$(order(i)) & ".lss"))
+			Erase libs(LCase$(order(i)) & ".lss")
+		End If
+	Next
+	ForAll x In libs
+		Call BRU_AddElem(els, n, "LIB", StrLeftBack(CStr(x), "."), ldir & CStr(x))
+		Call BRU_Log("WARNING: library " & CStr(x) & " is not in the known dependency order; imported after the others")
+	End ForAll
+	' agents sorted by file name (simple insertion sort)
+	For i = 1 To na - 1
+		t = agents(i): j = i - 1
+		Do While j >= 0
+			If LCase$(agents(j)) <= LCase$(t) Then Exit Do
+			agents(j + 1) = agents(j): j = j - 1
+		Loop
+		agents(j + 1) = t
+	Next
+	For i = 0 To na - 1
+		nm = BRU_AgentName(ldir & agents(i))
+		If nm = "" Then Error 16011, agents(i) & " has no line  ' Agent name : ...  in its header"
+		Call BRU_AddElem(els, n, "AGENT", nm, ldir & agents(i))
+	Next
+	BRU_ReadKit = n
+End Function
+
+Sub BRU_AddElem(els() As BRUElem, n As Integer, kind As String, nm As String, file As String)
+	ReDim Preserve els(n)
+	els(n).Kind = kind: els(n).ElName = nm: els(n).Path = file: els(n).NoteID = "": els(n).Dxl = ""
+	n = n + 1
+End Sub
+
+Function BRU_AgentName(path As String) As String
+	Dim fh As Integer, txt As String, p As Integer, k As Integer
+	fh = FreeFile()
+	Open path For Input As #fh Charset = "UTF-8"
+	Do Until EOF(fh) Or k > 15
+		Line Input #fh, txt
+		k = k + 1
+		p = InStr(txt, "Agent name :")
+		If p > 0 Then
+			BRU_AgentName = Trim$(Mid$(txt, p + Len("Agent name :")))
+			Exit Do
+		End If
+	Loop
+	Close #fh
+End Function
+
+Function BRU_FindElem(els() As BRUElem, n As Integer, kind As String, nm As String) As Integer
+	Dim i As Integer
+	BRU_FindElem = -1
+	For i = 0 To n - 1
+		If els(i).Kind = kind And LCase$(els(i).ElName) = LCase$(nm) Then
+			BRU_FindElem = i: Exit Function
+		End If
+	Next
+End Function
+
+' NoteIDs of the kit's elements that already exist in db (by $TITLE, the part before any "|" alias)
+Sub BRU_FindExisting(db As NotesDatabase, els() As BRUElem, n As Integer)
+	Dim i As Integer, k As String
+	Dim libs List As String, ags List As String
+	Call BRU_TitleMap(db, True, libs)
+	Call BRU_TitleMap(db, False, ags)
+	For i = 0 To n - 1
+		k = LCase$(els(i).ElName)
+		els(i).NoteID = ""
+		If els(i).Kind = "LIB" Then
+			If IsElement(libs(k)) Then els(i).NoteID = libs(k)
+		Else
+			If IsElement(ags(k)) Then els(i).NoteID = ags(k)
+		End If
+	Next
+End Sub
+
+' lower-case $TITLE (part before any "|" alias) -> note ID, for script libraries (libs=True) or agents (False)
+Sub BRU_TitleMap(db As NotesDatabase, libs As Boolean, m List As String)
+	Dim nc As NotesNoteCollection, nid As String, d As NotesDocument, ttl As String
+	Erase m
+	Set nc = db.CreateNoteCollection(False)
+	If libs Then nc.SelectScriptLibraries = True Else nc.SelectAgents = True
+	Call nc.BuildCollection()
+	nid = nc.GetFirstNoteId()
+	Do While nid <> ""
+		Set d = db.GetDocumentByID(nid)
+		If Not (d Is Nothing) Then
+			ttl = CStr(d.GetItemValue("$TITLE")(0))
+			If InStr(ttl, "|") > 0 Then ttl = StrLeft(ttl, "|")
+			m(LCase$(Trim$(ttl))) = nid
+		End If
+		nid = nc.GetNextNoteId(nid)
+	Loop
+End Sub
+
+Function BRU_TargetVersion(db As NotesDatabase, els() As BRUElem, n As Integer) As String
+	On Error GoTo ErrH
+	Dim i As Integer, dxl As String, p As Long
+	i = BRU_FindElem(els, n, "LIB", "BulkRegCommon")
+	dxl = BRU_ExportNote(db, els(i).NoteID)
+	p = InStr(dxl, "BR_VERSION = &quot;")
+	If p > 0 Then
+		BRU_TargetVersion = StrLeft(Mid$(dxl, p + Len("BR_VERSION = &quot;")), "&quot;")
+		Exit Function
+	End If
+	p = InStr(dxl, {BR_VERSION = "})
+	If p > 0 Then BRU_TargetVersion = StrLeft(Mid$(dxl, p + Len({BR_VERSION = "})), {"}) Else BRU_TargetVersion = "unknown"
+	Exit Function
+ErrH:
+	BRU_TargetVersion = "unknown"
+	Exit Function
+End Function
+
+' ---------- DXL ----------
+Function BRU_ExportNote(db As NotesDatabase, nid As String) As String
+	Dim ex As NotesDXLExporter, d As NotesDocument
+	Set d = db.GetDocumentByID(nid)
+	If d Is Nothing Then Error 16020, "Design note " & nid & " not found"
+	Set ex = gUS.CreateDXLExporter()
+	ex.OutputDOCTYPE = False
+	BRU_ExportNote = ex.Export(d)
+End Function
+
+' DXL for element i: its own exported DXL (or a sibling's) with the <code> blocks replaced by the kit source
+Function BRU_BuildDxl(db As NotesDatabase, els() As BRUElem, n As Integer, i As Integer) As String
+	Dim tpl As String, nid As String, j As Integer, root As String, isSibling As Boolean, code As String
+	Dim p1 As Long, p2 As Long, pc As Long, firstPos As Long, s As String
+	root = BR_UIIf(els(i).Kind = "LIB", "scriptlibrary", "agent")
+	nid = els(i).NoteID
+	If nid = "" Then
+		isSibling = True
+		If els(i).Kind = "LIB" Then
+			nid = els(BRU_FindElem(els, n, "LIB", "BulkRegCommon")).NoteID
+		Else
+			For j = 0 To n - 1
+				If els(j).Kind = "AGENT" And els(j).NoteID <> "" Then
+					nid = els(j).NoteID: Exit For
+				End If
+			Next
+			If nid = "" Then Error 16021, "No BulkReg agent exists in the target to serve as template for " & els(i).ElName & ": paste one agent by hand once"
+		End If
+	End If
+	tpl = BRU_ExportNote(db, nid)
+	If InStr(tpl, "<" & root) = 0 Then Error 16022, "Unexpected DXL for " & els(i).ElName & ": no <" & root & "> element"
+	If InStr(tpl, "<code event=") = 0 Then Error 16023, "Unexpected DXL for " & els(i).ElName & _
+	": the exported template has no <code event=...> blocks, so it cannot be updated safely through DXL. Update this element by paste in Designer"
+
+	' remove note identity (the importer matches by type and name) and, for a sibling, its name/alias/comment
+	tpl = BRU_RemoveElement(tpl, "noteinfo")
+	If isSibling Then
+		tpl = BRU_SetRootAttr(tpl, root, "name", BRU_XmlAttr(els(i).ElName))
+		tpl = BRU_RemoveRootAttr(tpl, root, "alias")
+		tpl = BRU_RemoveRootAttr(tpl, root, "comment")
+		tpl = BRU_RemoveElement(tpl, "rundata")                       ' last-run data of the sibling agent
+	End If
+
+	' replace every <code event=...>...</code> block with the kit's events, at the place of the first one
+	firstPos = 0
+	Do
+		p1 = InStr(tpl, "<code event=")
+		If p1 = 0 Then Exit Do
+		If firstPos = 0 Then firstPos = p1
+		pc = InStr(p1, tpl, ">")
+		If pc = 0 Then Error 16024, "Unexpected DXL for " & els(i).ElName & ": unterminated <code> tag"
+		If Mid$(tpl, pc - 1, 1) = "/" Then
+			tpl = Left$(tpl, p1 - 1) & Mid$(tpl, pc + 1)                ' <code event='x'/>
+		Else
+			p2 = InStr(p1, tpl, "</code>")
+			If p2 = 0 Then Error 16024, "Unexpected DXL for " & els(i).ElName & ": <code> without </code>"
+			tpl = Left$(tpl, p1 - 1) & Mid$(tpl, p2 + Len("</code>"))
+		End If
+	Loop
+	code = BRU_CodeBlocks(els(i))
+	s = Left$(tpl, firstPos - 1) & code & Mid$(tpl, firstPos)
+	BRU_BuildDxl = s
+End Function
+
+' The kit file split into Designer events, as DXL <code> blocks.
+'   library: options = header + part 1, declarations = part 2, one event per Sub/Function/Property/Class in part 3
+'   agent  : options = header + part 1, then one event per routine (Sub Initialize -> event "initialize")
+' Comment lines between two routines go with the routine that follows them.
+Function BRU_CodeBlocks(e As BRUElem) As String
+	Dim fh As Integer, txt As String, part As Integer, depth As Integer, buf As String, pend As String
+	Dim opt As String, decl As String, out As String, evName As String, nl As String
+	nl = Chr$(13) & Chr$(10)
+	fh = FreeFile()
+	Open e.Path For Input As #fh Charset = "UTF-8"
+	Do Until EOF(fh)
+		Line Input #fh, txt
+		txt = Replace(txt, Uchr$(&HFEFF), "")
+		If Left$(txt, 10) = "' --- part" Then
+			part = part + 1
+			If part = 1 Then
+				opt = opt & txt & nl
+			ElseIf part = 2 And e.Kind = "LIB" Then
+				decl = decl & txt & nl
+			Else
+				pend = pend & txt & nl
+			End If
+		ElseIf part = 0 Or part = 1 Then
+			opt = opt & txt & nl                                   ' header comments + Options
+		ElseIf part = 2 And e.Kind = "LIB" Then
+			decl = decl & txt & nl
+		ElseIf depth = 0 Then
+			evName = BRU_RoutineName(txt)
+			If evName <> "" Then
+				buf = pend & txt & nl: pend = "": depth = 1
+				If BRU_IsEnd(txt) Then
+					out = out & BRU_Code(evName, buf): buf = "": depth = 0
+				End If
+			Else
+				pend = pend & txt & nl                              ' comments / blank lines before the next routine
+			End If
+		Else
+			buf = buf & txt & nl
+			If BRU_IsEnd(txt) Then
+				out = out & BRU_Code(evName, buf): buf = "": depth = 0
+			End If
+		End If
+	Loop
+	Close #fh
+	If depth <> 0 Then Error 16030, e.Path & ": the last routine " & evName & " has no End Sub / End Function"
+	If Trim$(Replace(Replace(pend, nl, ""), "'", "")) <> "" Then
+		' trailing comments after the last routine: kept in declarations (library) or options (agent)
+		If e.Kind = "LIB" Then decl = decl & pend Else opt = opt & pend
+	End If
+	BRU_CodeBlocks = BRU_Code("options", opt) & BR_UIIf(e.Kind = "LIB", BRU_Code("declarations", decl), "") & out
+End Function
+
+' Name of the routine a line starts ("" = no routine start). Sub Initialize / Terminate -> lower-case event names.
+Function BRU_RoutineName(txt As String) As String
+	Dim w As Variant, i As Integer, nm As String, t As String
+	t = Trim$(txt)
+	If t = "" Or Left$(t, 1) = "'" Then Exit Function
+	If txt <> LTrim$(txt) Then Exit Function                     ' routines start in column 1 in the kit files
+	w = Split(t, " ")
+	i = 0
+	If LCase$(w(i)) = "public" Or LCase$(w(i)) = "private" Then i = i + 1
+	If i > UBound(w) Then Exit Function
+	If LCase$(w(i)) = "static" Then i = i + 1
+	If i > UBound(w) Then Exit Function
+	Select Case LCase$(w(i))
+	Case "sub", "function", "class"
+		If i + 1 > UBound(w) Then Exit Function
+		nm = w(i + 1)
+	Case "property"
+		If i + 2 > UBound(w) Then Exit Function
+		nm = w(i + 2)
+	Case Else
+		Exit Function
+	End Select
+	If InStr(nm, "(") > 0 Then nm = StrLeft(nm, "(")
+	If LCase$(nm) = "initialize" Or LCase$(nm) = "terminate" Then nm = LCase$(nm)
+	BRU_RoutineName = nm
+End Function
+
+' True for "End Sub" / "End Function" / "End Property" / "End Class" in column 1 (optionally followed by a comment)
+Function BRU_IsEnd(txt As String) As Boolean
+	Dim t As String, w As Variant
+	If Left$(LCase$(txt), 4) <> "end " Then Exit Function
+	t = LCase$(Trim$(txt))
+	If InStr(t, "'") > 0 Then t = Trim$(StrLeft(t, "'"))
+	BRU_IsEnd = (t = "end sub" Or t = "end function" Or t = "end property" Or t = "end class")
+End Function
+
+Function BRU_Code(ev As String, src As String) As String
+	BRU_Code = "<code event='" & BRU_XmlAttr(ev) & "'><lotusscript>" & BRU_XmlText(src) & "</lotusscript></code>" & Chr$(10)
+End Function
+
+Function BRU_XmlText(s As String) As String
+	BRU_XmlText = Replace(Replace(Replace(s, "&", "&amp;"), "<", "&lt;"), ">", "&gt;")
+End Function
+
+Function BRU_XmlAttr(s As String) As String
+	BRU_XmlAttr = Replace(Replace(BRU_XmlText(s), "'", "&apos;"), {"}, "&quot;")
+End Function
+
+' Removes the first <tag ...>...</tag> or <tag .../> element
+Function BRU_RemoveElement(x As String, tag As String) As String
+	Dim p1 As Long, p2 As Long, pc As Long
+	BRU_RemoveElement = x
+	p1 = InStr(x, "<" & tag & " ")
+	If p1 = 0 Then p1 = InStr(x, "<" & tag & ">")
+	If p1 = 0 Then Exit Function
+	pc = InStr(p1, x, ">")
+	If pc = 0 Then Exit Function
+	If Mid$(x, pc - 1, 1) = "/" Then
+		p2 = pc + 1
+	Else
+		p2 = InStr(p1, x, "</" & tag & ">")
+		If p2 = 0 Then Exit Function
+		p2 = p2 + Len("</" & tag & ">")
+	End If
+	BRU_RemoveElement = Left$(x, p1 - 1) & Mid$(x, p2)
+End Function
+
+' Position range of the root start tag <root ...>
+Function BRU_RootTag(x As String, root As String, ps As Long, pe As Long) As Boolean
+	ps = InStr(x, "<" & root & " ")
+	If ps = 0 Then Exit Function
+	pe = InStr(ps, x, ">")
+	BRU_RootTag = (pe > 0)
+End Function
+
+Function BRU_SetRootAttr(x As String, root As String, attr As String, value As String) As String
+	Dim ps As Long, pe As Long, tg As String, a As Long, q As String, b As Long
+	BRU_SetRootAttr = x
+	If Not BRU_RootTag(x, root, ps, pe) Then Error 16025, "No <" & root & "> start tag in the template DXL"
+	tg = Mid$(x, ps, pe - ps + 1)
+	a = InStr(tg, " " & attr & "=")
+	If a = 0 Then Error 16026, "The template DXL has no " & attr & " attribute on <" & root & ">"
+	q = Mid$(tg, a + Len(attr) + 2, 1)                             ' ' or "
+	b = InStr(a + Len(attr) + 3, tg, q)
+	tg = Left$(tg, a + Len(attr) + 2) & value & Mid$(tg, b)
+	BRU_SetRootAttr = Left$(x, ps - 1) & tg & Mid$(x, pe + 1)
+End Function
+
+Function BRU_RemoveRootAttr(x As String, root As String, attr As String) As String
+	Dim ps As Long, pe As Long, tg As String, a As Long, q As String, b As Long
+	BRU_RemoveRootAttr = x
+	If Not BRU_RootTag(x, root, ps, pe) Then Exit Function
+	tg = Mid$(x, ps, pe - ps + 1)
+	a = InStr(tg, " " & attr & "=")
+	If a = 0 Then Exit Function
+	q = Mid$(tg, a + Len(attr) + 2, 1)
+	b = InStr(a + Len(attr) + 3, tg, q)
+	tg = Left$(tg, a - 1) & Mid$(tg, b + 1)
+	BRU_RemoveRootAttr = Left$(x, ps - 1) & tg & Mid$(x, pe + 1)
+End Function
+
+' Imports every element in order (libraries first). Returns "" when all worked, else the problem.
+Function BRU_ImportAll(db As NotesDatabase, els() As BRUElem, n As Integer, label As String) As String
+	Dim i As Integer, imp As NotesDXLImporter, lg As String, em As String, dxl As String
+	For i = 0 To n - 1
+		dxl = els(i).Dxl
+		On Error GoTo ImpErr
+		Set imp = gUS.CreateDXLImporter()
+		imp.DesignImportOption = BRU_IMPORT_REPLACE_ELSE_CREATE
+		imp.CompileLotusScript = True
+		imp.ReplicaRequiredForReplaceOrUpdate = False
+		imp.ExitOnFirstFatalError = True
+		Call imp.Import(dxl, db)
+		lg = imp.Log
+		On Error GoTo 0
+		Call BRU_WriteFile(gUDir & label & "_" & Format$(i + 1, "00") & "_" & BRU_SafeName(els(i).ElName) & "_log.xml", lg)
+		If imp.ImportedNoteCount <> 1 Then
+			BRU_ImportAll = label & ": " & els(i).ElName & " - " & imp.ImportedNoteCount & " notes imported instead of 1 (see the log file)"
+			Exit Function
+		End If
+		If BRU_LogHasError(lg) Then
+			BRU_ImportAll = label & ": " & els(i).ElName & " - the importer log reports an error (see " & label & "_" & Format$(i + 1, "00") & "_*_log.xml)"
+			Exit Function
+		End If
+		Call BRU_Log(label & " imported " & els(i).Kind & " " & els(i).ElName)
+		Set imp = Nothing
+	Next
+	Exit Function
+ImpErr:
+	em = Error$ & " (err " & Err & ")"
+	On Error Resume Next
+	lg = imp.Log
+	Call BRU_WriteFile(gUDir & label & "_" & Format$(i + 1, "00") & "_" & BRU_SafeName(els(i).ElName) & "_log.xml", lg)
+	em = label & ": " & els(i).Kind & " " & els(i).ElName & " - import failed: " & em & " (log written; a LotusScript compile error is reported here too)"
+	BRU_ImportAll = em
+	Call BRU_Log(em)
+	Exit Function
+End Function
+
+Function BRU_LogHasError(lg As String) As Boolean
+	Dim l As String
+	l = LCase$(lg)
+	BRU_LogHasError = (InStr(l, "<fatalerror") > 0 Or InStr(l, "<error") > 0 Or InStr(l, "compile error") > 0)
+End Function
+
+' ---------- bulkreg.ini: add missing keys, never change existing lines ----------
+' Returns a one-line result. nAdded = keys added.
+Function BRU_IniMerge(ws As NotesUIWorkspace, tplPath As String, iniPath As String, nAdded As Long) As String
+	On Error GoTo ErrH
+	Dim tl() As String, ml() As String, nt As Long, nm As Long
+	Dim tKey() As String, tIdx() As Long, ntk As Long, mIdx List As Long, mVal List As String, hist List As String
+	Dim ins List As String, i As Long, j As Long, anchor As Long, blk As String, cmt As String, since As String, dToday As String
+	Dim preview As String, ans As Variant, bak As String, outL() As String, no As Long, k As String, tplVer As String, myVer As String
+	Dim fh As Integer, nl As String, chkI List As Long, chkV List As String, bad As String, dummy() As String, dn As Long, tv As String
+	Dim written As Boolean, em As String, seenK List As Boolean
+	nl = Chr$(10)
+	nAdded = 0
+	If Dir$(tplPath) = "" Then Error 16040, "Kit template not found: " & tplPath
+	If Dir$(iniPath) = "" Then Error 16041, "Your bulkreg.ini not found: " & iniPath
+	If LCase$(tplPath) = LCase$(iniPath) Then Error 16042, "The kit template and your bulkreg.ini are the same file"
+	nt = BRU_ReadLines(tplPath, tl)
+	nm = BRU_ReadLines(iniPath, ml)
+	Call BRU_IniKeys(tl, nt, mIdx, mVal, tplVer)            ' (template map only used for its version here)
+	Erase mIdx: Erase mVal
+	' template keys in file order
+	ReDim tKey(0), tIdx(0)
+	For i = 0 To nt - 1
+		k = BRU_IniKeyOf(tl(i), tv)
+		If k <> "" Then
+			If IsElement(seenK(LCase$(k))) Then k = ""                 ' a key twice in the template: first one only
+		End If
+		If k <> "" Then
+			seenK(LCase$(k)) = True
+			ReDim Preserve tKey(ntk), tIdx(ntk)
+			tKey(ntk) = k: tIdx(ntk) = i: ntk = ntk + 1
+		End If
+	Next
+	Call BRU_IniKeys(ml, nm, mIdx, mVal, myVer)
+	Call BRU_KeyHistory(tl, nt, hist)
+	dToday = Format$(Now, "yyyy-mm-dd")
+	anchor = -1
+	For j = 0 To ntk - 1
+		k = LCase$(tKey(j))
+		If IsElement(mIdx(k)) Then
+			anchor = mIdx(k)
+		Else
+			since = "": If IsElement(hist(k)) Then since = hist(k)
+			cmt = BRU_KeyComment(tl, tIdx(j))
+			blk = BR_UIIf(cmt <> "", nl, "") & "# [BulkReg Update " & dToday & "] added" & BR_UIIf(since <> "", " - new in " & since, "") & nl & cmt & BRU_IniLine(tl(tIdx(j)))
+			If IsElement(ins(CStr(anchor))) Then ins(CStr(anchor)) = ins(CStr(anchor)) & nl & blk Else ins(CStr(anchor)) = blk
+			nAdded = nAdded + 1
+			preview = preview & BR_UIIf(nAdded <= 25, "  " & BRU_IniLine(tl(tIdx(j))) & BR_UIIf(since <> "", "   (new in " & since & ")", "") & nl, "")
+		End If
+	Next
+	If nAdded = 0 Then
+		BRU_IniMerge = "nothing to add: every key of the kit template is already in " & iniPath
+		Exit Function
+	End If
+	If nAdded > 25 Then preview = preview & "  ... and " & (nAdded - 25) & " more (see the report)" & nl
+	ans = ws.Prompt(PROMPT_YESNO, "BulkReg Update - bulkreg.ini", nAdded & " key(s) of the kit template are missing in" & nl & iniPath & ":" & nl & nl & preview & nl & _
+	"They are inserted with their comments, each after the key that precedes it in the template. Your lines and values are NOT changed. A backup is made first." & nl & nl & "Add them now?")
+	If ans <> 1 Then
+		BRU_IniMerge = nAdded & " key(s) missing, NOT added (you answered No). Run choice 3 later, or  bulkreg.cmd IniUpgrade -Yes"
+		Exit Function
+	End If
+
+	' build the new file: your lines unchanged, blocks inserted after their anchor
+	ReDim outL(nm + nAdded * 12 + 10)
+	For i = 0 To nm - 1
+		If i = 0 Then
+			outL(no) = Replace(ml(i), Uchr$(&HFEFF), "")
+		Else
+			outL(no) = ml(i)
+		End If
+		no = no + 1
+		If IsElement(ins(CStr(i))) Then no = BRU_AppendBlock(outL, no, ins(CStr(i)))
+	Next
+	If IsElement(ins("-1")) Then
+		no = BRU_AppendBlock(outL, no, nl & "# ---------- added by BulkReg Update " & dToday & " (no earlier key of the template was found in this file) ----------" & nl & ins("-1"))
+	End If
+	' header release number, as IniUpgrade does (first 8 lines only)
+	If tplVer <> "" And myVer <> "" And tplVer <> myVer Then
+		For i = 0 To 7
+			If i >= no Then Exit For
+			If InStr(outL(i), "BulkReg " & myVer) > 0 Then
+				outL(i) = Replace(outL(i), "BulkReg " & myVer, "BulkReg " & tplVer, 1, 1)
+				Exit For
+			End If
+		Next
+	End If
+	bak = iniPath & ".bak." & gURun
+	FileCopy iniPath, bak
+	Call BRU_Log("ini backup " & bak)
+	written = True                                              ' from here on an error restores the backup
+	fh = FreeFile()
+	Open iniPath For Output As #fh Charset = "UTF-8"
+	For i = 0 To no - 1
+		Print #fh, outL(i)
+	Next
+	Close #fh
+	Call BRU_Log("ini: " & nAdded & " key(s) added:" & nl & preview)
+
+	' read-back check: every template key present, none of your values changed; else restore the backup
+	dn = BRU_ReadLines(iniPath, dummy)
+	Call BRU_IniKeys(dummy, dn, chkI, chkV, tv)
+	For j = 0 To ntk - 1
+		If Not IsElement(chkI(LCase$(tKey(j)))) Then bad = bad & " missing:" & tKey(j)
+	Next
+	ForAll v In mVal
+		If Not IsElement(chkV(ListTag(v))) Then
+			bad = bad & " gone:" & ListTag(v)
+		ElseIf chkV(ListTag(v)) <> v Then
+			bad = bad & " changed:" & ListTag(v)
+		End If
+	End ForAll
+	If bad <> "" Then
+		FileCopy bak, iniPath
+		BRU_IniMerge = "READ-BACK CHECK FAILED (" & Trim$(bad) & "): your original bulkreg.ini was restored from " & bak
+		Exit Function
+	End If
+	BRU_IniMerge = nAdded & " key(s) added, all your values unchanged; backup " & bak
+	Exit Function
+ErrH:
+	em = "ini update failed: " & Error$ & " (err " & Err & ", line " & Erl & ")"
+	On Error Resume Next
+	Close #fh
+	If written Then
+		FileCopy bak, iniPath
+		If Err = 0 Then em = em & "; your original bulkreg.ini was restored from " & bak Else em = em & "; RESTORE FAILED: copy " & bak & " over " & iniPath & " by hand"
+	End If
+	BRU_IniMerge = em
+	Exit Function
+End Function
+
+Function BRU_AppendBlock(outL() As String, no As Long, blk As String) As Long
+	Dim p As Variant, i As Integer
+	p = Split(blk, Chr$(10))
+	For i = 0 To UBound(p)
+		If no > UBound(outL) Then ReDim Preserve outL(no + 50)
+		outL(no) = p(i): no = no + 1
+	Next
+	BRU_AppendBlock = no
+End Function
+
+' Key of an ini line ("" = comment, blank, section); value returned in v. Same rules as bulkreg.ps1 Read-Ini.
+Function BRU_IniKeyOf(ln As String, v As String) As String
+	Dim t As String, p As Integer
+	v = ""
+	t = Trim$(Replace(Replace(ln, Uchr$(&HFEFF), ""), Chr$(9), " "))
+	If t = "" Then Exit Function
+	If Left$(t, 1) = "#" Or Left$(t, 1) = ";" Or Left$(t, 1) = "[" Then Exit Function
+	p = InStr(t, "=")
+	If p < 2 Then Exit Function
+	BRU_IniKeyOf = Trim$(Left$(t, p - 1))
+	v = Trim$(Mid$(t, p + 1))
+End Function
+
+' "Key=Value" rebuilt from a template line (as IniUpgrade writes it)
+Function BRU_IniLine(ln As String) As String
+	Dim k As String, v As String
+	k = BRU_IniKeyOf(ln, v)
+	BRU_IniLine = k & "=" & v
+End Function
+
+Sub BRU_IniKeys(lines() As String, n As Long, idx List As Long, vals List As String, ver As String)
+	Dim i As Long, k As String, v As String, t As String, p As Integer
+	Erase idx: Erase vals
+	ver = ""
+	For i = 0 To n - 1
+		If ver = "" And i < 8 Then
+			p = InStr(lines(i), "BulkReg ")
+			If p > 0 Then
+				t = Mid$(lines(i), p + 8)
+				t = StrLeft(t & " ", " ")
+				If t Like "#*.#*" Then ver = t                      ' (in Like, # is one digit)
+			End If
+		End If
+		k = BRU_IniKeyOf(lines(i), v)
+		If k <> "" Then
+			idx(LCase$(k)) = i
+			vals(LCase$(k)) = v
+		End If
+	Next
+End Sub
+
+' "# [since 4.7.0] Key, Key" lines -> lower-case key -> release
+Sub BRU_KeyHistory(lines() As String, n As Long, hist List As String)
+	Dim i As Long, t As String, ver As String, ks As Variant, j As Integer
+	For i = 0 To n - 1
+		t = Trim$(lines(i))
+		If Left$(t, 9) = "# [since " Then
+			ver = StrLeft(Mid$(t, 10), "]")
+			ks = Split(Mid$(t, InStr(t, "]") + 1), ",")
+			For j = 0 To UBound(ks)
+				If Trim$(ks(j)) <> "" Then hist(LCase$(Trim$(ks(j)))) = ver
+			Next
+		End If
+	Next
+End Sub
+
+' Comment lines directly above a key of the template (stops at a blank line, a key, a banner or a history line)
+Function BRU_KeyComment(lines() As String, idx As Long) As String
+	Dim j As Long, t As String, c As String
+	For j = idx - 1 To 0 Step -1
+		t = Trim$(lines(j))
+		If Left$(t, 1) <> "#" Then Exit For
+		If Left$(LTrim$(Mid$(t, 2)), 5) = "-----" Or Left$(LTrim$(Mid$(t, 2)), 5) = "=====" Then Exit For
+		If Left$(t, 9) = "# [since " Or Left$(t, 11) = "# [removed " Then Exit For
+		c = RTrim$(lines(j)) & Chr$(10) & c
+	Next
+	BRU_KeyComment = c
+End Function
+
+' After an import: every element exists, holds as many code events as were written, and BulkRegCommon carries the
+' kit version. Returns "" when all is right, else the first problem.
+Function BRU_VerifyImported(db As NotesDatabase, els() As BRUElem, n As Integer, kitVer As String) As String
+	Dim i As Integer, dxl As String, want As Long, got As Long, v As String
+	Call BRU_FindExisting(db, els, n)
+	For i = 0 To n - 1
+		If els(i).NoteID = "" Then
+			BRU_VerifyImported = els(i).Kind & " " & els(i).ElName & " is missing after the import": Exit Function
+		End If
+		want = BRU_Count(els(i).Dxl, "<code event=")
+		dxl = BRU_ExportNote(db, els(i).NoteID)
+		got = BRU_Count(dxl, "<code event=")
+		If got <> want Then
+			BRU_VerifyImported = els(i).Kind & " " & els(i).ElName & ": " & got & " code events read back, " & want & " written (the import did not take the code as expected)": Exit Function
+		End If
+	Next
+	v = BRU_TargetVersion(db, els, n)
+	If v <> kitVer Then BRU_VerifyImported = "BulkRegCommon reports version " & v & " after the import, the kit is " & kitVer
+End Function
+
+Function BRU_Count(s As String, what As String) As Long
+	Dim p As Long, n As Long
+	p = InStr(s, what)
+	Do While p > 0
+		n = n + 1
+		p = InStr(p + Len(what), s, what)
+	Loop
+	BRU_Count = n
+End Function
+
+' Libraries and agents in bulkreg.nsf that are NOT in the kit (they are not recompiled by this update)
+Function BRU_Others(db As NotesDatabase, els() As BRUElem, n As Integer) As String
+	Dim libs List As String, ags List As String, i As Integer, s As String, c As Integer
+	Call BRU_TitleMap(db, True, libs)
+	Call BRU_TitleMap(db, False, ags)
+	For i = 0 To n - 1
+		If els(i).Kind = "LIB" Then
+			If IsElement(libs(LCase$(els(i).ElName))) Then Erase libs(LCase$(els(i).ElName))
+		Else
+			If IsElement(ags(LCase$(els(i).ElName))) Then Erase ags(LCase$(els(i).ElName))
+		End If
+	Next
+	ForAll x In libs
+		s = s & "  library " & ListTag(x) & Chr$(10): c = c + 1
+	End ForAll
+	ForAll y In ags
+		s = s & "  agent   " & ListTag(y) & Chr$(10): c = c + 1
+	End ForAll
+	If c > 0 Then BRU_Others = Chr$(10) & "NOT in the kit, left as they are (recompile them in Designer if they Use a BulkReg library):" & Chr$(10) & s & Chr$(10)
+End Function
+
+' ---------- small helpers ----------
+Function BRU_ReadLines(path As String, lines() As String) As Long
+	Dim fh As Integer, txt As String, n As Long
+	ReDim lines(200)
+	fh = FreeFile()
+	Open path For Input As #fh Charset = "UTF-8"
+	Do Until EOF(fh)
+		Line Input #fh, txt
+		If n > UBound(lines) Then ReDim Preserve lines(n * 2)
+		lines(n) = txt: n = n + 1
+	Loop
+	Close #fh
+	BRU_ReadLines = n
+End Function
+
+Function BRU_ReadFirstLine(path As String) As String
+	Dim fh As Integer, txt As String
+	If Dir$(path) = "" Then Exit Function
+	fh = FreeFile()
+	Open path For Input As #fh Charset = "UTF-8"
+	If Not EOF(fh) Then Line Input #fh, txt
+	Close #fh
+	BRU_ReadFirstLine = Trim$(Replace(txt, Uchr$(&HFEFF), ""))
+End Function
+
+Sub BRU_WriteFile(path As String, txt As String)
+	Dim fh As Integer
+	fh = FreeFile()
+	Open path For Output As #fh Charset = "UTF-8"
+	Print #fh, txt
+	Close #fh
+End Sub
+
+Sub BRU_Log(txt As String)
+	On Error Resume Next
+	Dim fh As Integer
+	If gUNL = 0 Then ReDim gULines(50)
+	If gUNL > UBound(gULines) Then ReDim Preserve gULines(gUNL * 2)
+	gULines(gUNL) = txt: gUNL = gUNL + 1
+	If gUReport = "" Then Exit Sub
+	fh = FreeFile()
+	Open gUReport For Append As #fh Charset = "UTF-8"
+	Print #fh, Format$(Now, "yyyy-mm-dd hh:nn:ss") & "  " & txt
+	Close #fh
+End Sub
+
+Sub BRU_Done(txt As String, icon As Integer)
+	Dim st As String, full As String
+	full = txt & BR_UIIf(gUNote <> "", Chr$(10) & Chr$(10) & gUNote, "")
+	Call BRU_Log("RESULT: " & Replace(txt, Chr$(10), " | "))
+	If icon = 16 Then
+		st = "FAILED"
+	ElseIf Left$(txt, 9) = "Cancelled" Then
+		st = "CANCELLED"
+	Else
+		st = "FINISHED"
+	End If
+	full = full & BRU_AuditWrite(st, Replace(txt, Chr$(10), " | "))
+	Messagebox full, icon, "BulkReg Update " & BRU_VERSION
+End Sub
+
+' ---------- the separate audit database ----------
+' Opens the audit database named by LogServer / LogDb in the live bulkreg.ini. Returns "" when it can be written to.
+Function BRU_AuditOpenFromIni(iniPath As String) As String
+	On Error GoTo ErrH
+	Dim lines() As String, n As Long, idx List As Long, vals List As String, ver As String, srv As String, path As String
+	Set gULdb = Nothing
+	If Dir$(iniPath) = "" Then
+		BRU_AuditOpenFromIni = "bulkreg.ini not found": Exit Function
+	End If
+	n = BRU_ReadLines(iniPath, lines)
+	Call BRU_IniKeys(lines, n, idx, vals, ver)
+	If IsElement(vals("logserver")) Then srv = vals("logserver")
+	If IsElement(vals("logdb")) Then path = vals("logdb")
+	If path = "" Or InStr(path, "<") > 0 Then
+		BRU_AuditOpenFromIni = "LogDb is not set": Exit Function
+	End If
+	Set gULdb = gUS.GetDatabase(srv, path, False)
+	If Not (gULdb Is Nothing) Then
+		If Not gULdb.IsOpen Then Call gULdb.Open("", "")
+	End If
+	If gULdb Is Nothing Then
+		BRU_AuditOpenFromIni = "cannot open " & srv & "!!" & path: Exit Function
+	End If
+	If Not gULdb.IsOpen Then
+		Set gULdb = Nothing
+		BRU_AuditOpenFromIni = "cannot open " & srv & "!!" & path: Exit Function
+	End If
+	If gULdb.CurrentAccessLevel < BRU_ACL_AUTHOR Then
+		Set gULdb = Nothing
+		BRU_AuditOpenFromIni = "your access to " & srv & "!!" & path & " is below Author": Exit Function
+	End If
+	Exit Function
+ErrH:
+	Set gULdb = Nothing
+	BRU_AuditOpenFromIni = Error$ & " (err " & Err & ")"
+	Exit Function
+End Function
+
+' "" when the form BRLogEntry and the 8 BulkReg views exist, else the missing names
+Function BRU_AuditDesignCheck(ldb As NotesDatabase) As String
+	On Error GoTo ErrH
+	Dim v As Variant, i As Integer, miss As String
+	If ldb.GetForm("BRLogEntry") Is Nothing Then miss = "form BRLogEntry"
+	v = Split(BRU_LOG_VIEWS, "|")
+	For i = 0 To UBound(v)
+		If ldb.GetView(CStr(v(i))) Is Nothing Then miss = miss & BR_UIIf(miss <> "", ", ", "") & "view " & CStr(v(i))
+	Next
+	BRU_AuditDesignCheck = miss
+	Exit Function
+ErrH:
+	BRU_AuditDesignCheck = "(check failed: " & Error$ & ")"
+	Exit Function
+End Function
+
+' One Run document and one Entry document per report line, in the agents' format (form BRLogEntry).
+' Returns "" when written, else a warning line for the message (the run itself is not undone).
+Function BRU_AuditWrite(st As String, summary As String) As String
+	On Error GoTo ErrH
+	Dim d As NotesDocument, it As NotesItem, i As Integer, lv As String, rTitle As String, nn As NotesName
+	If gULdb Is Nothing Then Exit Function
+	Set nn = New NotesName(gUS.UserName)
+	rTitle = Format$(gUStart, "yyyy-mm-dd hh:nn") & "  16-Update  " & gUMode & "  " & nn.Abbreviated
+	Set d = BRU_AuditDoc("Run", rTitle)
+	Call d.ReplaceItemValue("Status", st)
+	Call d.ReplaceItemValue("StartTime", gUStart)
+	Call d.ReplaceItemValue("EndTime", Now)
+	Call d.ReplaceItemValue("Summary", Left$(summary, 15000))
+	Call d.ReplaceItemValue("Config", "")
+	Call d.ReplaceItemValue("Platform", "Windows client (jump database " & gUS.CurrentDatabase.FilePath & ")")
+	Set it = d.ReplaceItemValue("DocAuthors", gUS.UserName)
+	it.IsAuthors = True
+	Call d.Save(True, False)
+	For i = 0 To gUNL - 1
+		lv = "INFO"
+		If Left$(gULines(i), 7) = "WARNING" Then lv = "WARN"
+		If Left$(gULines(i), 7) = "ABORTED" Or InStr(gULines(i), "FAILED") > 0 Then lv = "ERROR"
+		Set d = BRU_AuditDoc("Entry", rTitle)
+		Call d.ReplaceItemValue("Level", lv)
+		Call d.ReplaceItemValue("Message", Left$(gULines(i), 15000))
+		Call d.Save(True, False)
+	Next
+	Exit Function
+ErrH:
+	BRU_AuditWrite = Chr$(10) & "WARNING: this run could not be written to the audit database (" & Error$ & "): keep " & gUReport & " as the record."
+	Exit Function
+End Function
+
+Function BRU_AuditDoc(docType As String, rTitle As String) As NotesDocument
+	Dim d As NotesDocument
+	Set d = gULdb.CreateDocument()
+	Call d.ReplaceItemValue("Form", "BRLogEntry")
+	Call d.ReplaceItemValue("DocType", docType)
+	Call d.ReplaceItemValue("RunID", gURun)
+	Call d.ReplaceItemValue("RunTitle", rTitle)
+	Call d.ReplaceItemValue("Tool", "Update")
+	Call d.ReplaceItemValue("Operator", gUS.UserName)
+	Call d.ReplaceItemValue("Machine", "")
+	Call d.ReplaceItemValue("DryRun", BR_UIIf(gUMode = "CHECK", "1", "0"))
+	Call d.ReplaceItemValue("RunMode", gUMode)
+	Call d.ReplaceItemValue("RunFolder", gUDir)
+	Call d.ReplaceItemValue("BatchID", "")
+	Call d.ReplaceItemValue("Version", gUKitVer)
+	Call d.ReplaceItemValue("LogTime", Now)
+	Call d.ReplaceItemValue("Day", Format$(Now, "yyyy-mm-dd"))
+	Call d.ReplaceItemValue("TimeText", Format$(Now, "hh:nn:ss"))
+	Set BRU_AuditDoc = d
+End Function
+
+Sub BRU_MkDirs(p As String)
+	Dim parts As Variant, cur As String, i As Integer
+	On Error Resume Next
+	If Left$(p, 2) = "\\" Then                                  ' UNC: \\server\share\... (server and share already exist)
+		parts = Split(Mid$(p, 3), gUSep)
+		If UBound(parts) < 2 Then Exit Sub
+		cur = "\\" & parts(0) & gUSep & parts(1)
+		For i = 2 To UBound(parts)
+			If parts(i) <> "" Then
+				cur = cur & gUSep & parts(i)
+				MkDir cur
+			End If
+		Next
+		Err = 0
+		Exit Sub
+	End If
+	parts = Split(p, gUSep)
+	For i = 0 To UBound(parts)
+		If parts(i) <> "" Then
+			cur = cur & parts(i)
+			If i > 0 Then MkDir cur
+			cur = cur & gUSep
+		ElseIf i = 0 Then
+			cur = gUSep
+		End If
+	Next
+	Err = 0
+End Sub
+
+Function BRU_SafeName(s As String) As String
+	Dim t As String, i As Integer, c As String
+	For i = 1 To Len(s)
+		c = Mid$(s, i, 1)
+		If c Like "[A-Za-z0-9_-]" Then t = t & c Else t = t & "_"
+	Next
+	BRU_SafeName = t
+End Function
+
+' Same folder as an existing database path, other file name
+Function BRU_SiblingPath(fp As String, fname As String) As String
+	Dim p As Integer, q As Integer, i As Integer
+	For i = Len(fp) To 1 Step -1
+		If Mid$(fp, i, 1) = "\" Or Mid$(fp, i, 1) = "/" Then
+			p = i: Exit For
+		End If
+	Next
+	If p = 0 Then BRU_SiblingPath = fname Else BRU_SiblingPath = Left$(fp, p) & fname
+End Function
+
+Sub BRU_RemoveDb(db As NotesDatabase, path As String)
+	On Error Resume Next
+	Call db.Remove()
+	If Err <> 0 Then Call BRU_Log("WARNING: could not remove " & path & ": delete it by hand")
+	Err = 0
+End Sub
+
+Function BRU_ElemList(els() As BRUElem, n As Integer) As String
+	Dim i As Integer, s As String
+	For i = 0 To n - 1
+		s = s & "  " & BR_UIIf(els(i).NoteID = "", "NEW     ", "replace ") & LCase$(els(i).Kind) & "  " & els(i).ElName & Chr$(10)
+	Next
+	BRU_ElemList = s
+End Function
+
+' Prompt for a path, default = the value remembered in the profile document (else def)
+Function BRU_AskPath(ws As NotesUIWorkspace, prof As NotesDocument, key As String, label As String, def As String) As String
+	Dim cur As String, ans As Variant
+	cur = prof.GetItemValue("BRU_" & key)(0)
+	If cur = "" Then cur = def
+	ans = ws.Prompt(PROMPT_OKCANCELEDIT, "BulkReg Update " & BRU_VERSION, label, cur)
+	If IsEmpty(ans) Then Exit Function
+	cur = Trim$(CStr(ans))
+	Call prof.ReplaceItemValue("BRU_" & key, cur)
+	BRU_AskPath = cur
+End Function

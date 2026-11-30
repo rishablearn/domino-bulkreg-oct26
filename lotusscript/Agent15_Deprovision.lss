@@ -1,0 +1,33 @@
+'=====================================================================
+' Agent name : BulkReg\15 - Deprovision AD Leavers
+' Version    : 4.7.0  (BulkReg release; libraries BulkRegCommon + BulkRegAgents + BulkRegDelete + BulkRegDeprov 4.7.0)
+' Code       : ALL logic is in the script library BulkRegDeprov (BR_RunDeprovision).
+'              This agent only calls it, so it never changes between releases.
+'
+' HOW TO INSTALL: first create the libraries BulkRegDelete and BulkRegDeprov. Then open this agent,
+'              click in the editor, Ctrl+A, Delete, paste this WHOLE file, Ctrl+S.
+' Designer   : Shared agent, LotusScript
+'              Runtime: On event > Action menu selection, Target: None
+'              (NOT 'All selected documents' - Designer's default - or Notes asks for a selected document)
+'              (backslash in the name = Actions > BulkReg submenu; do NOT use '|')
+'
+' What it does (details: BulkRegDeprov.lss header and RUNBOOKS.html, Runbook 2 W3 and Runbook 1 F7):
+'
+' Registered users whose AD account was deleted (as marked by DirSync after a full resync) are first DISABLED (added to
+' the Deny List group DeprovDenyGroup and marked, reversible) and, after DeprovGraceDays, DELETED through AdminP
+' DeleteUser (mail file and ID vault per DeprovMailAction / DeprovVaultAction). Users back in AD during the grace period
+' are reinstated. DryRun=1 (default) writes the plan only; DryRun=0 needs the word DEPROVISION. A mass-change brake
+' (DeprovStopPercent) stops the whole run when too many users look deleted. Not compiled or run against Domino.
+'=====================================================================
+'#####################################################################
+' --- part 1: (Options) ---
+'#####################################################################
+Option Public
+Option Declare
+Use "BulkRegDeprov"
+'#####################################################################
+' --- part 2: Initialize ---
+'#####################################################################
+Sub Initialize
+	Call BR_RunDeprovision()
+End Sub

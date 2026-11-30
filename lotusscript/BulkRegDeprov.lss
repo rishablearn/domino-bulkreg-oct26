@@ -1,0 +1,1061 @@
+'=====================================================================
+' Script Library : BulkRegDeprov           Version 4.7.0  (not compiled, not run against Domino)
+' Purpose        : Agent  BulkReg\15 - Deprovision AD Leavers  ->  BR_RunDeprovision
+'                  Finds REGISTERED users whose Active Directory account was deleted (as marked by Domino Directory
+'                  Synchronization) and takes them out of Domino in two stages, with a grace period in between:
+'                    stage 1  DISABLE   add the name to a Deny List group + mark the Person document   (reversible)
+'                    stage 2  DELETE    after DeprovGraceDays, AdminP DeleteUser (mail file + vault per config)
+'                  A user who comes back in AD during the grace period is REINSTATED (block lifted, marks removed).
+' Uses           : BulkRegDelete (and through it BulkRegAgents, BulkRegCommon). Nothing in those libraries is changed.
+' Runs in        : HCL Domino Administrator client on WINDOWS only (like every BulkReg agent)
+'
+' HOW TO INSTALL : Designer > Code > Script Libraries > New LotusScript Library, name it exactly "BulkRegDeprov".
+'                  Ctrl+A, Delete, paste this WHOLE file, Ctrl+S. Create the one-line agent from Agent15_Deprovision.lss.
+'                  BulkRegDelete must exist first.
+'
+' HOW A LEAVER IS DETECTED (the "DirSync marks only" design; BulkReg never connects to AD):
+'   HCL 14.5: users registered in Domino are NOT deleted from the directory when their AD account is deleted; the
+'   deletion is picked up at a FULL resync of DirSync. What DirSync leaves on such a Person document is not described by
+'   HCL. A community report (Domino 11) says objectGUID, $$LdapDN, $$DirsyncDigest and $$DirsyncDomain are removed and
+'   AvailableForDirSync stays. The default rule follows that report:
+'     registered (Certificate) AND AvailableForDirSync present AND objectGUID absent AND $$LdapDN absent
+'   Because a Domino-native account (never synced) may match the same rule, a user is only touched when BulkReg itself
+'   registered it: its UNID is in a <BatchDir>\BATCH-*_results.csv row with Result REGISTERED* (DeprovRequireBulkRegRecord=1).
+'   CONFIRM THE RULE IN THE PILOT (delete a test account in AD, run a full resync, look at the Person document); if your
+'   DirSync marks users differently, set DeprovSelect to your own selection formula.
+'
+' SAFEGUARDS
+'   - DryRun=1 (default) only writes the plan. LIVE needs DryRun=0 and typing DEPROVISION.
+'   - Mass-change brake: if more users would be newly disabled, deleted OR reinstated in one run than DeprovStopPercent of
+'     the users the rule applies to (this machine's partition), nothing at all is changed.
+'   - Stage 1 is reversible; stage 2 only after DeprovGraceDays, only while the rule still matches AND the name is still
+'     in the deny group (a block lifted by hand = HOLD). A name that was already in the deny group before BulkReg is
+'     never removed from it by a reinstatement.
+'   - Every row is re-checked live right before it is changed; group and Person documents are saved without forcing
+'     (a concurrent edit = FAILED_CONFLICT, run again). Caps per run, chunk pauses, STOP.txt, MaxConsecutiveErrors.
+'   - Never touches: unregistered documents (agent 14), users without a BulkReg registration record, flat or ambiguous
+'     names (AdminP works BY NAME), members of DeprovProtectGroup (direct members only), the operator's own name.
+'     A mail path used by any other document, or one that cannot be checked, stops stage 2 for that user.
+'   - The deny group must have GroupType DeprovDenyGroupType (default 3 = Deny List only) for a LIVE run.
+'   - DXL snapshot of the Person document (and of the deny group, once per run) to <PasswordDir>\DEPROV_<run>\ BEFORE
+'     each change; no snapshot = no change. <ReconcileDir>\DEPROV_requested.txt gets an intent line BEFORE every AdminP
+'     request, so a request is never sent twice, even when the run fails right after sending it.
+'
+' STATE (items on the Person document, visible to every administrator):
+'   BRDeprovState = DISABLED | DELETE_REQUESTED, BRDeprovSince (date-time), BRDeprovAddedToGroup (1 = BulkReg added the
+'   name to the deny group), BRDeprovRun, BRDeprovBy, BRDeprovReason, BRDeprovReqId, BRDeprovRequested, BRDeprovReinstated.
+'   Removing BRDeprovState (and the name from the deny group) by hand restarts the user at stage 1.
+'
+' AdminP DeleteUser(username, immediate, mailfileaction, denygroup, deletewindowsuser, idvaultaction), HCL reference:
+'   mailfileaction : MAILFILE_DELETE_NONE 0, MAILFILE_DELETE_HOME 1, MAILFILE_DELETE_ALL 2
+'   idvaultaction  : IDVAULT_MARK_DELETE_AS_INACTIVE 0, VAULT_DELETE 1, VAULT_RETAIN 2   (confirm in your Designer help)
+'
+' Config (bulkreg.ini):
+'   DeprovDenyGroup=              REQUIRED: existing group of type "Deny List only", listed in "Not access server"
+'   DeprovDenyGroupType=3         GroupType value the deny group must have for a LIVE run (3 = Deny List only)
+'   DeprovGraceDays=30            days between DISABLE and DELETE (1 or more)
+'   DeprovMailAction=2            0 keep, 1 delete on home server, 2 delete on home server and all replicas
+'   DeprovVaultAction=0           0 mark inactive, 1 delete from vault, 2 retain
+'   DeprovProtectGroup=           group whose direct members are never touched (empty = none)
+'   DeprovRequireBulkRegRecord=1  1 = only users with a BulkReg registration record; 0 = any registered user (risky)
+'   DeprovStopPercent=2           mass-change brake (at least 1 change of each kind is always allowed)
+'   DeprovMaxDisablePerRun=100    0 = no limit
+'   DeprovMaxDeletePerRun=25      0 = no limit
+'   DeprovChunkSize=5             pause after this many changes (ChunkPauseSec)
+'   DeprovAutoReinstate=1         1 = lift the block automatically when the user is back in AD; 0 = report only
+'   DeprovSelect=                 empty = built-in rule above; else your own selection formula (no SELECT keyword)
+'=====================================================================
+'#####################################################################
+' --- part 1: (Options) ---
+'#####################################################################
+Option Public
+Option Declare
+Use "BulkRegDelete"
+'#####################################################################
+' --- part 2: (Declarations) ---
+'#####################################################################
+Public Const BRV_SEL_DEFAULT = {Form = "Person" & @IsAvailable(Certificate) & Certificate != "" & @IsAvailable(AvailableForDirSync) & !@IsAvailable(objectGUID) & !@IsAvailable($$LdapDN)}
+Public Const BRV_SEL_MANAGED = {Form = "Person" & @IsAvailable(Certificate) & Certificate != "" & @IsAvailable(AvailableForDirSync)}
+Public Const BRV_SEL_REGISTERED = {Form = "Person" & @IsAvailable(Certificate) & Certificate != ""}
+Public Const BRV_SEL_TRACKED = {Form = "Person" & BRDeprovState != ""}
+
+Dim gDvSel As String                   ' detection rule in use
+Dim gDvDeny As String                  ' deny group name (as configured)
+Dim gDvProt List As String             ' lower-case canonical name -> why it is never touched
+Dim gDvMem List As String              ' lower-case canonical names in the deny group (cache, kept up to date by this run)
+Dim gDvBR List As String               ' UPPER-case UNID -> results file: users BulkReg registered
+Dim gDvReq List As String              ' "N<noteid>" / "U<unid>" -> request line: delete requests sent (or being sent)
+Dim gDvReqFile As String
+Dim gDvMail List As Long               ' mail path key -> number of documents that use it
+Dim gDvMailOk As Boolean, gDvMailTried As Boolean
+Dim gDvGrpSnap As Boolean              ' deny group snapshot written in this run
+Dim gDvRequire As Boolean
+
+'#####################################################################
+' --- part 3: Subs and Functions ---
+'#####################################################################
+' Entry point. Everything kept at library level is released before AND after the run.
+Sub BR_RunDeprovision()
+	Call BRV_Cleanup()
+	Call BRV_Main()
+	Call BRV_Cleanup()
+End Sub
+
+Sub BRV_Cleanup()
+	On Error Resume Next
+	Call BRD_Cleanup()
+	Erase gDvProt: Erase gDvMem: Erase gDvBR: Erase gDvReq: Erase gDvMail
+	gDvGrpSnap = False: gDvMailOk = False: gDvMailTried = False: gDvRequire = True
+	gDvSel = "": gDvDeny = "": gDvReqFile = ""
+End Sub
+
+Sub BRV_Main()
+	On Error GoTo ErrH
+	Dim ws As NotesUIWorkspace, ans As Variant, db As NotesDatabase, col As NotesDocumentCollection, d As NotesDocument, g As NotesDocument
+	Dim protName As String, grace As Long, mailAct As Integer, vaultAct As Integer, stopPct As Long
+	Dim maxDis As Long, maxDel As Long, chunk As Long, basePause As Long, pauseSec As Long, pauseMs As Long, maxConsec As Long
+	Dim autoRe As Boolean, nManaged As Long, limitN As Long, k As Integer, nBR As Long, nMem As Long
+	Dim ids() As String, acts() As String, whys() As String, nms() As String, n As Long, cap As Long
+	Dim seen List As Long
+	Dim i As Long, act As String, why As String, nm As String, res As String, t1 As Double, tChunk As Double
+	Dim nDis As Long, nWait As Long, nDel As Long, nRe As Long, nPend As Long, nMan As Long, nSkip As Long, nOther As Long
+	Dim dDis As Long, dDel As Long, dRe As Long, nFail As Long, nConsec As Long, sinceChunk As Long, nDeferred As Long
+	Dim outDir As String, snapDir As String, stopReason As String, summary As String, blocked As String
+	Dim grpType As String, wantType As String, grpNote As String, mailTxt As String, vaultTxt As String, em As String
+
+	If Not BR_Init("Deprovision") Then Exit Sub
+	If CfgB("DryRun", True) Then gMode = "DRYRUN" Else gMode = "LIVE"
+
+	' ---------- configuration (wrong values stop the run before anything is read) ----------
+	gDvDeny = Trim$(CfgS("DeprovDenyGroup", ""))
+	If gDvDeny = "" Then Error 15001, "DeprovDenyGroup is empty: name an existing group of type 'Deny List only' that is listed in 'Not access server' on every server"
+	wantType = Trim$(CfgS("DeprovDenyGroupType", "3"))
+	protName = Trim$(CfgS("DeprovProtectGroup", ""))
+	grace = CfgL("DeprovGraceDays", 30)
+	If grace < 1 Then Error 15002, "DeprovGraceDays must be 1 or more (found: " & grace & ")"
+	mailAct = CfgL("DeprovMailAction", 2)
+	If mailAct < 0 Or mailAct > 2 Then Error 15003, "DeprovMailAction must be 0, 1 or 2 (found: " & mailAct & ")"
+	vaultAct = CfgL("DeprovVaultAction", 0)
+	If vaultAct < 0 Or vaultAct > 2 Then Error 15004, "DeprovVaultAction must be 0, 1 or 2 (found: " & vaultAct & ")"
+	gDvRequire = CfgB("DeprovRequireBulkRegRecord", True)
+	stopPct = CfgL("DeprovStopPercent", 2)
+	If stopPct < 0 Then stopPct = 0
+	maxDis = CfgL("DeprovMaxDisablePerRun", 100)
+	maxDel = CfgL("DeprovMaxDeletePerRun", 25)
+	chunk = CfgL("DeprovChunkSize", 5)
+	autoRe = CfgB("DeprovAutoReinstate", True)
+	gDvSel = Trim$(CfgS("DeprovSelect", ""))
+	If gDvSel = "" Then gDvSel = BRV_SEL_DEFAULT
+	basePause = CfgL("ChunkPauseSec", 5)
+	If basePause < 0 Then basePause = 0
+	pauseSec = basePause
+	pauseMs = CfgL("PauseMs", 500)
+	maxConsec = CfgL("MaxConsecutiveErrors", 5)
+	mailTxt = BRD_MailWord(mailAct)
+	Select Case vaultAct
+	Case 0
+		vaultTxt = "ID vault: marked inactive"
+	Case 1
+		vaultTxt = "ID vault: ID DELETED"
+	Case Else
+		vaultTxt = "ID vault: retained"
+	End Select
+	BR_Log LVL_INFO, "Deprovision: rule=" & gDvSel & " | deny=" & gDvDeny & " | grace=" & grace & " d | " & mailTxt & " | " & vaultTxt & " | BulkReg record required=" & gDvRequire
+	If Dir$(BR_StopFile()) <> "" Then
+		BR_Close "STOP.txt present"
+		BR_Msg "STOP.txt exists in " & BR_BatchDir() & ". Delete it to run again.", 48
+		Exit Sub
+	End If
+
+	' ---------- directory, deny group, protected names ----------
+	Set db = BR_OpenDirectory()
+	Set g = BRV_GetGroup(db, gDvDeny)
+	If g Is Nothing Then Error 15005, "Deny group not found in the directory: " & gDvDeny
+	grpType = BR_Item(g, "GroupType")
+	If grpType <> wantType Then
+		If gMode = "LIVE" Then Error 15009, "Deny group " & gDvDeny & " has GroupType '" & grpType & "', expected '" & wantType & "' (Deny List only). Fix the group (or DeprovDenyGroupType) first"
+		grpNote = "WARNING: deny group GroupType is '" & grpType & "', expected '" & wantType & "' (Deny List only): a LIVE run will refuse to start."
+	End If
+	Call BRV_LoadMembers(g, gDvMem, "deny")
+	nMem = BRV_ListCount(gDvMem)
+	Set g = Nothing
+	If protName <> "" Then
+		Set g = BRV_GetGroup(db, protName)
+		If g Is Nothing Then Error 15006, "DeprovProtectGroup not found in the directory: " & protName
+		Call BRV_LoadMembers(g, gDvProt, "member of " & protName)
+		Set g = Nothing
+	End If
+	gDvProt(BRV_Canon(gSession.UserName)) = "the operator running this agent"
+
+	' ---------- users BulkReg registered (proof that a user came from AD) ----------
+	nBR = BRV_LoadBulkRegRecords()
+	If gDvRequire And nBR < 0 Then
+		If gMode = "LIVE" Then Error 15013, "The BATCH-*_results.csv files in " & BR_BatchDir() & " could not all be read (see the log): the BulkReg-record check would be incomplete"
+		grpNote = grpNote & BR_IIfStr(grpNote <> "", Chr$(10), "") & "WARNING: not every results file could be read: more users than real show SKIP_NO_BULKREG_RECORD; a LIVE run will refuse to start."
+	End If
+	If gDvRequire And nBR = 0 Then Error 15010, "No BATCH-*_results.csv row with Result REGISTERED* and a UNID was found in " & BR_BatchDir() & _
+	": no user can be proven to be a BulkReg (AD) user. Keep the results files, or set DeprovRequireBulkRegRecord=0 only after the pilot"
+
+	' ---------- how many users the rule applies to (denominator of the brake), this partition only ----------
+	If gDvSel = BRV_SEL_DEFAULT Then
+		Set col = db.Search(BRV_SEL_MANAGED, Nothing, 0)
+	Else
+		Set col = db.Search(BRV_SEL_REGISTERED, Nothing, 0)
+	End If
+	Set d = col.GetFirstDocument()
+	Do While Not (d Is Nothing)
+		If Not BR_NotMyPartition(d.UniversalID) Then nManaged = nManaged + 1
+		Set d = col.GetNextDocument(d)
+	Loop
+	Set col = Nothing
+	If nManaged = 0 And gDvSel = BRV_SEL_DEFAULT Then Error 15007, "No registered Person document carries the item AvailableForDirSync, so the default detection rule cannot work here. Check in the pilot how your DirSync marks users and set DeprovSelect"
+
+	' ---------- output and request files (the request file must survive between runs) ----------
+	outDir = BR_CfgDir("ReconcileDir", "reconcile")
+	On Error Resume Next
+	MkDir Left$(outDir, Len(outDir) - 1)
+	Err = 0
+	On Error GoTo ErrH
+	If Not BR_DirWritable(outDir) Then
+		If gMode = "LIVE" Then Error 15011, "ReconcileDir is not writable: " & outDir & " (DEPROV_requested.txt must be kept between runs)"
+		grpNote = grpNote & BR_IIfStr(grpNote <> "", Chr$(10), "") & "WARNING: ReconcileDir is not writable: this dry run cannot see earlier delete requests (a LIVE run will refuse to start)."
+		outDir = gRunDir
+	End If
+	gDvReqFile = outDir & "DEPROV_requested.txt"
+	If Not BRV_LoadRequests() Then Error 15012, "Cannot read " & gDvReqFile & ": without it a delete request could be sent twice. Check the file, then run again"
+	gResultsFile = outDir & "DEPROV_" & gMode & "_" & gRunID & ".csv"
+	Call BR_AppendLine(gResultsFile, Uchr$(&HFEFF) & BR_AuditHeader())
+
+	' ---------- candidates: the rule matches now, or the user is already tracked ----------
+	cap = 100
+	ReDim ids(cap), acts(cap), whys(cap), nms(cap)
+	For k = 1 To 2
+		If k = 1 Then
+			Set col = db.Search(gDvSel, Nothing, 0)
+		Else
+			Set col = db.Search(BRV_SEL_TRACKED, Nothing, 0)
+		End If
+		Set d = col.GetFirstDocument()
+		Do While Not (d Is Nothing)
+			If Not IsElement(seen(d.NoteID)) Then
+				If Not BR_NotMyPartition(d.UniversalID) Then
+					If n > cap Then
+						cap = cap * 2
+						ReDim Preserve ids(cap), acts(cap), whys(cap), nms(cap)
+					End If
+					ids(n) = d.NoteID
+					seen(d.NoteID) = n
+					n = n + 1
+				End If
+			End If
+			Set d = col.GetNextDocument(d)
+		Loop
+		Set col = Nothing
+	Next
+	If n = 0 Then
+		BR_Close "No AD leavers (" & nManaged & " users checked)"
+		BR_Msg "No registered user is marked as deleted in AD, and no user is in a deprovisioning stage." & Chr$(10) & _
+		nManaged & " users checked. Nothing to do." & BR_IIfStr(grpNote <> "", Chr$(10) & Chr$(10) & grpNote, ""), 64
+		Exit Sub
+	End If
+
+	' ---------- pass 1: classify every candidate (read-only) ----------
+	For i = 0 To n - 1
+		acts(i) = BRV_Classify(db, ids(i), grace, mailAct, autoRe, why, nm)
+		whys(i) = why: nms(i) = nm
+		Select Case acts(i)
+		Case "DISABLE"
+			nDis = nDis + 1
+		Case "DELETE"
+			nDel = nDel + 1
+		Case "REINSTATE"
+			nRe = nRe + 1
+		Case "WAIT"
+			nWait = nWait + 1
+		Case "PENDING_ADMINP"
+			nPend = nPend + 1
+		Case Else
+			If Left$(acts(i), 6) = "MANUAL" Then
+				nMan = nMan + 1
+			ElseIf Left$(acts(i), 4) = "SKIP" Then
+				nSkip = nSkip + 1
+			Else
+				nOther = nOther + 1
+			End If
+		End Select
+	Next
+
+	' ---------- mass-change brake (disable, delete and reinstate each count) ----------
+	limitN = Fix(nManaged * stopPct / 100)
+	If limitN < 1 Then limitN = 1
+	If nDis > limitN Then blocked = nDis & " users would be newly DISABLED"
+	If nDel > limitN Then blocked = blocked & BR_IIfStr(blocked <> "", ", ", "") & nDel & " users would be DELETED"
+	If nRe > limitN Then blocked = blocked & BR_IIfStr(blocked <> "", ", ", "") & nRe & " users would be REINSTATED"
+	If blocked <> "" Then
+		blocked = blocked & ": more than DeprovStopPercent=" & stopPct & " % of " & nManaged & " users (limit " & limitN & _
+		"). This usually means a DirSync fault (LDAP filter, Directory Assistance base, AD outage) or a wrong DeprovSelect, not real leavers. NOTHING was changed. Check DirSync; raise DeprovStopPercent only after you confirmed the numbers are real."
+		BR_Log LVL_ERROR, "Deprovision blocked: " & blocked
+	End If
+
+	' ---------- LIVE: explicit confirmation ----------
+	Set ws = New NotesUIWorkspace
+	If gMode = "LIVE" And blocked = "" And (nDis + nDel + nRe) > 0 Then
+		ans = ws.Prompt(PROMPT_OKCANCELEDIT, "BulkReg - Deprovision AD leavers (LIVE)", _
+		"Users the rule applies to: " & nManaged & Chr$(10) & _
+		"DISABLE (add to " & gDvDeny & ", reversible): " & nDis & BR_IIfStr(maxDis > 0 And nDis > maxDis, "  (this run: " & maxDis & ")", "") & Chr$(10) & _
+		"DELETE after " & grace & " days (AdminP DeleteUser, NOT reversible): " & nDel & BR_IIfStr(maxDel > 0 And nDel > maxDel, "  (this run: " & maxDel & ")", "") & Chr$(10) & _
+		"   " & mailTxt & " | " & vaultTxt & Chr$(10) & _
+		"REINSTATE (back in AD, block lifted): " & nRe & Chr$(10) & _
+		"Waiting " & nWait & ", pending AdminP " & nPend & ", manual " & nMan & ", skipped " & nSkip & Chr$(10) & Chr$(10) & _
+		"A DXL snapshot of every changed document is written first. Take a names.nsf backup, run DryRun=1 first and read the plan." & Chr$(10) & Chr$(10) & _
+		"Type DEPROVISION to continue:", "")
+		If IsEmpty(ans) Then ans = ""
+		If CStr(ans) <> "DEPROVISION" Then
+			BR_Close "Cancelled (DEPROVISION not typed)"
+			Exit Sub
+		End If
+		snapDir = BR_CfgDir("PasswordDir", "secure") & "DEPROV_" & gRunID & gSep
+		On Error Resume Next
+		MkDir Left$(snapDir, Len(snapDir) - 1)
+		Err = 0
+		On Error GoTo ErrH
+		If Not BR_DirWritable(snapDir) Then Error 15008, "Snapshot folder is not writable (PasswordDir): " & snapDir
+	End If
+
+	' ---------- pass 2: plan rows (DRYRUN / blocked) or changes (LIVE) ----------
+	tChunk = Timer
+	For i = 0 To n - 1
+		t1 = Timer
+		res = acts(i): why = whys(i)
+		If BRV_IsChange(res) Then
+			If gMode = "DRYRUN" Then
+				res = BR_IIfStr(blocked <> "", "BLOCKED_", "WOULD_") & res
+			ElseIf blocked <> "" Then
+				res = "BLOCKED_" & res: why = "mass-change brake: " & blocked
+			ElseIf stopReason <> "" Then
+				res = "NOT_PROCESSED_STOPPED": why = stopReason: nDeferred = nDeferred + 1
+			ElseIf res = "DISABLE" And maxDis > 0 And dDis >= maxDis Then
+				res = "NOT_PROCESSED_CAP": why = "DeprovMaxDisablePerRun=" & maxDis & " reached: run again": nDeferred = nDeferred + 1
+			ElseIf res = "DELETE" And maxDel > 0 And dDel >= maxDel Then
+				res = "NOT_PROCESSED_CAP": why = "DeprovMaxDeletePerRun=" & maxDel & " reached: run again": nDeferred = nDeferred + 1
+			Else
+				' LIVE: check once more immediately before the change (the directory or DirSync may have changed)
+				act = BRV_Classify(db, ids(i), grace, mailAct, autoRe, why, nm)
+				If act <> res Then
+					res = "CHANGED_" & act: why = "state changed since the plan (planned " & acts(i) & "): " & why & " - run again"
+					nDeferred = nDeferred + 1
+				Else
+					Select Case act
+					Case "DISABLE"
+						res = BRV_Disable(db, ids(i), nm, snapDir, why)
+						If res = "DISABLED" Then dDis = dDis + 1
+					Case "DELETE"
+						res = BRV_Delete(db, ids(i), nm, mailAct, vaultAct, snapDir, why)
+						If Left$(res, 16) = "ADMINP_REQUESTED" Then dDel = dDel + 1
+					Case "REINSTATE"
+						res = BRV_Reinstate(db, ids(i), nm, snapDir, why)
+						If res = "REINSTATED" Then dRe = dRe + 1
+					End Select
+					If Left$(res, 6) = "FAILED" Then
+						nFail = nFail + 1: nConsec = nConsec + 1
+					Else
+						nConsec = 0
+					End If
+					sinceChunk = sinceChunk + 1
+					If pauseMs > 0 Then Sleep pauseMs / 1000
+				End If
+			End If
+		End If
+		Call BRV_AuditRow(db, ids(i), res, why, Timer - t1)
+		If gMode = "LIVE" And blocked = "" And stopReason = "" Then
+			If Dir$(BR_StopFile()) <> "" Then
+				stopReason = "STOP.txt found - run stopped"
+			ElseIf maxConsec > 0 And nConsec >= maxConsec Then
+				stopReason = nConsec & " consecutive failures (MaxConsecutiveErrors) - run stopped"
+			ElseIf chunk > 0 And sinceChunk >= chunk Then
+				stopReason = BR_ChunkEnd("Deprovision", dDis + dDel + dRe + nFail, nDis + nDel + nRe, chunk, tChunk, pauseSec, basePause, dDis + dDel + dRe, nFail)
+				sinceChunk = 0
+			End If
+		End If
+	Next
+
+	summary = "DEPROVISION " & gMode & " | rule applies to=" & nManaged & " candidates=" & n & " disable=" & nDis & "/" & dDis & _
+	" delete=" & nDel & "/" & dDel & " reinstate=" & nRe & "/" & dRe & " wait=" & nWait & " pending=" & nPend & _
+	" manual=" & nMan & " skipped=" & nSkip & " ok/gone=" & nOther & " failed=" & nFail & " not processed=" & nDeferred & BR_IIfStr(blocked <> "", " BLOCKED", "")
+	BR_Log LVL_WARN, summary
+	BR_Close summary
+	BR_Msg BR_IIfStr(blocked <> "", "BLOCKED - " & blocked & Chr$(10) & Chr$(10), "") & _
+	"Users the rule applies to: " & nManaged & ". Planned (done): disable " & nDis & " (" & dDis & "), delete " & nDel & " (" & dDel & "), reinstate " & nRe & " (" & dRe & ")." & Chr$(10) & _
+	"Waiting for the grace period: " & nWait & ". Pending AdminP: " & nPend & ". Manual: " & nMan & ". Skipped: " & nSkip & ". Failed: " & nFail & ". Not processed: " & nDeferred & "." & Chr$(10) & _
+	"Deny group: " & nMem & " names (a very large group can reach Domino's item size limit: plan nested groups)." & _
+	BR_IIfStr(grpNote <> "", Chr$(10) & grpNote, "") & Chr$(10) & Chr$(10) & _
+	"Report: " & gResultsFile & Chr$(10) & _
+	BR_IIfStr(gMode = "DRYRUN", "Dry run: nothing was changed. Read the WOULD_*, MANUAL_* and SKIP_* rows, then set DryRun=0 and run again.", _
+	BR_IIfStr(dDis + dDel + dRe + nFail > 0, "Deletions are done by AdminP: check the Administration Requests database. Requests: " & gDvReqFile & Chr$(10) & "Snapshots: " & snapDir, "Nothing was changed.")) & _
+	BR_IIfStr(stopReason <> "", Chr$(10) & stopReason, ""), BR_IIfInt(blocked <> "", 16, 64)
+	Exit Sub
+ErrH:
+	em = Error$ & " (err " & Err & ", line " & Erl & ")"
+	BR_Log LVL_ERROR, "Deprovision aborted: " & em
+	On Error Resume Next
+	BR_Close "ABORTED"
+	BR_Msg "Deprovision aborted: " & em & Chr$(10) & "See " & gDebugFile, 16
+	Exit Sub
+End Sub
+
+Function BRV_IsChange(act As String) As Boolean
+	BRV_IsChange = (act = "DISABLE" Or act = "DELETE" Or act = "REINSTATE")
+End Function
+
+' ---------------------------------------------------------------------
+' Decides what to do with ONE Person document. Reads only: changes nothing.
+' Returns DISABLE, DELETE, REINSTATE, WAIT, PENDING_ADMINP, OK, GONE, MANUAL_* or SKIP_*. why = reason, delName = name.
+' ---------------------------------------------------------------------
+Function BRV_Classify(db As NotesDatabase, nid As String, grace As Long, mailAct As Integer, autoRe As Boolean, why As String, delName As String) As String
+	On Error GoTo ErrH
+	Dim d As NotesDocument, st As String, days As Long, canon As String, nmc As Long, mkey As String, inSel As Boolean
+	Dim unid As String, requested As Boolean
+	why = "": delName = ""
+	On Error Resume Next
+	Set d = db.GetDocumentByID(nid)
+	Err = 0
+	On Error GoTo ErrH
+	If d Is Nothing Then
+		BRV_Classify = "GONE": why = "no document with this NoteID (deleted, e.g. by AdminP)": Exit Function
+	End If
+	If d.IsDeleted Then
+		BRV_Classify = "GONE": why = "document no longer exists": Exit Function
+	End If
+	If BR_Item(d, "Form") <> "Person" Then
+		BRV_Classify = "SKIP_NOT_PERSON": why = "not a Person document": Exit Function
+	End If
+	delName = BRV_HierName(d)
+	canon = BRV_Canon(delName)
+	unid = UCase$(d.UniversalID)
+	st = UCase$(Trim$(BR_Item(d, "BRDeprovState")))
+	requested = (IsElement(gDvReq("N" & UCase$(nid))) Or IsElement(gDvReq("U" & unid)))
+	inSel = BRV_InSel(d)
+
+	' ---- the rule does not match (any more): the user is (back) in AD ----
+	If Not inSel Then
+		If requested Or st = "DELETE_REQUESTED" Then
+			BRV_Classify = "MANUAL_RECONNECTED_AFTER_DELETE": why = "back in AD AFTER a delete request (" & BR_Item(d, "BRDeprovReqId") & ", see " & gDvReqFile & _
+			"): if the user must stay, delete that request in the Administration Requests database NOW, then remove the name from " & gDvDeny & " and the BRDeprov* items"
+		ElseIf st = "DISABLED" Then
+			If autoRe Then
+				BRV_Classify = "REINSTATE": why = "the AD deletion mark is gone (reconnected by DirSync): the block is lifted and the marks removed"
+			Else
+				BRV_Classify = "MANUAL_RECONNECTED": why = "back in AD while DISABLED (DeprovAutoReinstate=0): remove the name from " & gDvDeny & " and the item BRDeprovState by hand"
+			End If
+		Else
+			BRV_Classify = "OK": why = "not marked as deleted in AD"
+		End If
+		Exit Function
+	End If
+
+	' ---- the rule matches: the AD account is gone ----
+	If Not BR_IsRegistered(d) Then
+		BRV_Classify = "SKIP_NOT_REGISTERED": why = "not registered (no certificate): use 14 - Delete Users": Exit Function
+	End If
+	If delName = "" Then
+		BRV_Classify = "SKIP_NEEDS_HIERARCHICAL_NAME": why = "FullName is flat (no /Org): AdminP needs a hierarchical name; review by hand": Exit Function
+	End If
+	If requested Or st = "DELETE_REQUESTED" Then
+		days = BRV_DaysSince(d, "BRDeprovRequested")
+		BRV_Classify = "PENDING_ADMINP": why = "AdminP delete request " & BR_Item(d, "BRDeprovReqId") & " already sent" & BR_IIfStr(days >= 0, " " & days & " day(s) ago", "") & _
+		" (" & gDvReqFile & "): check the Administration Requests database if this stays": Exit Function
+	End If
+	If IsElement(gDvProt(canon)) Then
+		If st = "DISABLED" Then
+			BRV_Classify = "MANUAL_PROTECTED_DISABLED": why = delName & " is protected (" & gDvProt(canon) & ") but already DISABLED: remove the name from " & gDvDeny & " and the item BRDeprovState by hand"
+		Else
+			BRV_Classify = "SKIP_PROTECTED": why = delName & " is never touched: " & gDvProt(canon)
+		End If
+		Exit Function
+	End If
+	If gDvRequire And Not IsElement(gDvBR(unid)) And st = "DISABLED" Then
+		BRV_Classify = "MANUAL_DISABLED_NO_RECORD": why = "DISABLED earlier, but no BulkReg registration record is found now (results file archived, or DeprovRequireBulkRegRecord turned on later): restore the results file, or remove the name from " & gDvDeny & " and BRDeprovState by hand": Exit Function
+	End If
+	If gDvRequire And Not IsElement(gDvBR(unid)) Then
+		BRV_Classify = "SKIP_NO_BULKREG_RECORD": why = "no BATCH-*_results.csv row with Result REGISTERED* for this UNID: not proven to be a user BulkReg registered from AD (a Domino-native account can match the rule). Decide by hand": Exit Function
+	End If
+
+	Select Case st
+	Case ""
+		nmc = BR_DupNameCount(db, delName)
+		If nmc <> 1 Then
+			BRV_Classify = "SKIP_AMBIGUOUS_NAME": why = "the name " & delName & " is found " & nmc & " time(s) in ($Users) (-1 = cannot check): blocking or deleting by name could hit another person": Exit Function
+		End If
+		BRV_Classify = "DISABLE": why = delName & ": AD account deleted (rule matches); add to " & gDvDeny & " and mark DISABLED (reversible)"
+
+	Case "DISABLED"
+		If Not IsElement(gDvMem(BRV_Canon(BRV_DenyName(d, delName)))) Then
+			BRV_Classify = "SKIP_HOLD": why = "marked DISABLED but not in " & gDvDeny & ": someone lifted the block by hand. Put the name back in the group to continue, or remove the item BRDeprovState to start again": Exit Function
+		End If
+		days = BRV_DaysSince(d, "BRDeprovSince")
+		If days < 0 Then
+			BRV_Classify = "SKIP_CHECK_ERROR": why = "BRDeprovSince is missing or not a date: remove BRDeprovState to start again": Exit Function
+		End If
+		If days < grace Then
+			BRV_Classify = "WAIT": why = "disabled " & days & " day(s) ago; deleted after " & grace & " days (" & (grace - days) & " left)": Exit Function
+		End If
+		nmc = BR_DupNameCount(db, delName)
+		If nmc <> 1 Then
+			BRV_Classify = "SKIP_AMBIGUOUS_NAME": why = "the name " & delName & " is found " & nmc & " time(s) in ($Users): AdminP deletes by name and could hit another person": Exit Function
+		End If
+		If mailAct > 0 Then
+			mkey = BRV_MailKey(BR_Item(d, "MailFile"))
+			If mkey <> "" Then
+				If Not gDvMailTried Then Call BRV_BuildMailIdx(db)
+				If Not gDvMailOk Then
+					BRV_Classify = "SKIP_MAIL_NOT_CHECKED": why = "could not build the mail path index, so a shared mail file cannot be ruled out": Exit Function
+				End If
+				If Not IsElement(gDvMail(mkey)) Then
+					BRV_Classify = "SKIP_MAIL_NOT_CHECKED": why = "mail path " & BR_Item(d, "MailFile") & " was not found in the mail path index: sharing cannot be ruled out": Exit Function
+				End If
+				If gDvMail(mkey) > 1 Then
+					BRV_Classify = "SKIP_MAIL_SHARED": why = "mail path " & BR_Item(d, "MailFile") & " is used by " & gDvMail(mkey) & " documents (Person, mail-in, ...): deleting it would destroy someone else's mail; decide by hand": Exit Function
+				End If
+			End If
+		End If
+		BRV_Classify = "DELETE": why = delName & ": disabled " & days & " day(s), AD deletion still in place; AdminP DeleteUser"
+
+	Case Else
+		BRV_Classify = "SKIP_UNKNOWN_STATE": why = "BRDeprovState='" & st & "' is not a known state: remove it to start again"
+	End Select
+	Exit Function
+ErrH:
+	BRV_Classify = "SKIP_CHECK_ERROR": why = "check failed, nothing changed: " & Error$ & " (err " & Err & ", line " & Erl & ")"
+	Exit Function
+End Function
+
+' Stage 1: deny group + marks. Returns DISABLED or FAILED_*. Never leaves a block without marks unreported.
+Function BRV_Disable(db As NotesDatabase, nid As String, delName As String, snapDir As String, why As String) As String
+	On Error GoTo ErrH
+	Dim d As NotesDocument, g As NotesDocument, e As String, added As Boolean, canon As String, em As String
+	canon = BRV_Canon(delName)
+	Set d = db.GetDocumentByID(nid)
+	e = BRV_Snap(d, snapDir, "PERSON_" & nid & ".dxl")
+	If e <> "" Then
+		BRV_Disable = "FAILED_SNAPSHOT": why = "no snapshot, nothing changed: " & e: Exit Function
+	End If
+	Set g = BRV_GetGroup(db, gDvDeny)
+	If g Is Nothing Then
+		BRV_Disable = "FAILED_GROUP": why = "deny group " & gDvDeny & " not found, nothing changed": Exit Function
+	End If
+	e = BRV_SnapGroupOnce(g, snapDir)
+	If e <> "" Then
+		BRV_Disable = "FAILED_SNAPSHOT": why = "no snapshot of the deny group, nothing changed: " & e: Exit Function
+	End If
+	If Not BRV_IsMember(g, canon) Then
+		If Not BRV_AddMember(g, delName) Then
+			BRV_Disable = "FAILED_CONFLICT": why = "could not save " & gDvDeny & " (edited by someone else, or no access): nothing changed, run again": Exit Function
+		End If
+		added = True
+	End If
+	gDvMem(canon) = "deny"
+	Call d.ReplaceItemValue("BRDeprovState", "DISABLED")
+	Call d.ReplaceItemValue("BRDeprovSince", Now)
+	Call d.ReplaceItemValue("BRDeprovAddedToGroup", BR_IIfStr(added, "1", "0"))
+	Call d.ReplaceItemValue("BRDeprovName", delName)                     ' the name in the deny group (survives a rename)
+	Call d.ReplaceItemValue("BRDeprovRun", gRunID)
+	Call d.ReplaceItemValue("BRDeprovBy", gOperator)
+	Call d.ReplaceItemValue("BRDeprovReason", "AD account deleted (DeprovSelect matched)")
+	If Not d.Save(False, False) Then
+		BRV_Disable = BRV_UndoAdd(db, canon, added, delName, "Person document could not be saved (edited by someone else?)", why)
+		Exit Function
+	End If
+	BRV_Disable = "DISABLED"
+	why = delName & BR_IIfStr(added, " added to ", " was already in ") & gDvDeny & " and marked DISABLED; deleted after the grace period unless back in AD. Servers apply the deny list after their group cache refreshes"
+	Exit Function
+ErrH:
+	em = Error$ & " (err " & Err & ", line " & Erl & ")"
+	On Error Resume Next
+	If added Then
+		BRV_Disable = BRV_UndoAdd(db, canon, added, delName, em, why)
+	Else
+		BRV_Disable = "FAILED_DISABLE": why = "nothing changed: " & em
+	End If
+	BR_Log LVL_ERROR, "Deprovision: disable " & nid & " failed: " & em
+	Exit Function
+End Function
+
+' Rolls back a deny-group addition after the Person document could not be marked. Returns the FAILED_* result.
+Function BRV_UndoAdd(db As NotesDatabase, canon As String, added As Boolean, delName As String, cause As String, why As String) As String
+	On Error GoTo ErrH
+	Dim g As NotesDocument
+	If Not added Then
+		BRV_UndoAdd = "FAILED_SAVE": why = cause & "; the group was not changed by this run": Exit Function
+	End If
+	Set g = BRV_GetGroup(db, gDvDeny)
+	If Not (g Is Nothing) Then
+		If BRV_RemoveMember(g, canon) Then
+			If IsElement(gDvMem(canon)) Then Erase gDvMem(canon)
+			BRV_UndoAdd = "FAILED_SAVE": why = cause & "; the group change was rolled back": Exit Function
+		End If
+	End If
+ErrH:
+	BRV_UndoAdd = "FAILED_SAVE_BLOCKED_UNMARKED"
+	why = cause & "; " & delName & " IS IN " & gDvDeny & " BUT NOT MARKED and the rollback failed: remove the name from the group by hand"
+	BR_Log LVL_ERROR, "Deprovision: " & why
+	Exit Function
+End Function
+
+' Stage 2: AdminP DeleteUser. An intent line is written BEFORE the request, so it is never sent twice.
+' The deny group is passed so the name stays denied after the Person document is gone.
+Function BRV_Delete(db As NotesDatabase, nid As String, delName As String, mailAct As Integer, vaultAct As Integer, snapDir As String, why As String) As String
+	On Error GoTo ErrH
+	Dim d As NotesDocument, e As String, reqId As String, unid As String, ok As Boolean, em As String
+	Set d = db.GetDocumentByID(nid)
+	unid = UCase$(d.UniversalID)
+	e = BRV_Snap(d, snapDir, "PERSON_" & nid & ".dxl")
+	If e <> "" Then
+		BRV_Delete = "FAILED_SNAPSHOT": why = "no snapshot, nothing deleted: " & e: Exit Function
+	End If
+	Select Case BRV_FreshMember(db, BRV_Canon(BRV_DenyName(d, delName)))
+	Case -1
+		BRV_Delete = "FAILED_GROUP": why = "deny group " & gDvDeny & " could not be read, nothing deleted": Exit Function
+	Case 0
+		BRV_Delete = "SKIP_HOLD": why = "removed from " & gDvDeny & " (checked just now): nothing deleted": Exit Function
+	End Select
+	If gAdminP Is Nothing Then Set gAdminP = gSession.CreateAdministrationProcess(CfgS("RegistrationServer", ""))
+	Call BRV_ReqLine(nid, unid, "SENDING", "", delName, mailAct, vaultAct)      ' an error here = nothing sent
+	gDvReq("N" & UCase$(nid)) = "SENDING": gDvReq("U" & unid) = "SENDING"
+
+	On Error GoTo SendErr
+	reqId = gAdminP.DeleteUser(delName, False, mailAct, gDvDeny, False, vaultAct)
+
+	' ---- sent: from here on nothing may report FAILED (that would invite a second request) ----
+	On Error Resume Next
+	Call BRV_ReqLine(nid, unid, "SENT", reqId, delName, mailAct, vaultAct)
+	Err = 0
+	Call d.ReplaceItemValue("BRDeprovState", "DELETE_REQUESTED")
+	Call d.ReplaceItemValue("BRDeprovReqId", reqId)
+	Call d.ReplaceItemValue("BRDeprovRequested", Now)
+	ok = d.Save(False, False)
+	If Err <> 0 Or Not ok Then
+		BRV_Delete = "ADMINP_REQUESTED_UNRECORDED"
+		why = "AdminP DeleteUser request " & reqId & " for " & delName & " WAS SENT, but the Person document could not be marked (the intent line in " & gDvReqFile & " still prevents a second request)"
+		BR_Log LVL_ERROR, "Deprovision: " & why
+		Err = 0
+		Exit Function
+	End If
+	If reqId = "" Then
+		BRV_Delete = "ADMINP_REQUESTED_NO_ID": why = "DeleteUser returned no request ID for " & delName & ": check the Administration Requests database"
+		BR_Log LVL_WARN, "Deprovision: " & why
+		Exit Function
+	End If
+	BRV_Delete = "ADMINP_REQUESTED"
+	why = "AdminP DeleteUser request " & reqId & " for " & delName & " (" & BRD_MailWord(mailAct) & ", vault action " & vaultAct & ", name stays in " & gDvDeny & ")"
+	Exit Function
+SendErr:
+	' An error from DeleteUser is ambiguous (e.g. a network drop after the request was created). The SENDING line stays,
+	' so the user is PENDING_ADMINP from now on and is never sent again automatically.
+	em = Error$ & " (err " & Err & ", line " & Erl & ")"
+	BRV_Delete = "FAILED_REQUEST_UNCERTAIN"
+	why = "DeleteUser raised an error; a request MAY exist: " & em & ". Check the Administration Requests database. If there is no request for " & delName & _
+	", add the line  " & UCase$(nid) & "," & unid & ",CANCELLED  to " & gDvReqFile & " and run again"
+	BR_Log LVL_ERROR, "Deprovision: " & why
+	Exit Function
+ErrH:
+	em = Error$ & " (err " & Err & ", line " & Erl & ")"
+	BRV_Delete = "FAILED_REQUEST": why = "nothing sent: " & em
+	BR_Log LVL_ERROR, "Deprovision: delete " & nid & " failed before sending: " & em
+	Exit Function
+End Function
+
+' Back in AD during the grace period: lift the block (only if BulkReg added it), remove the marks (a trace item stays).
+Function BRV_Reinstate(db As NotesDatabase, nid As String, delName As String, snapDir As String, why As String) As String
+	On Error GoTo ErrH
+	Dim d As NotesDocument, g As NotesDocument, e As String, marks As Variant, j As Integer, canon As String, lifted As Boolean
+	Set d = db.GetDocumentByID(nid)
+	canon = BRV_Canon(BRV_DenyName(d, delName))
+	e = BRV_Snap(d, snapDir, "PERSON_" & nid & ".dxl")
+	If e <> "" Then
+		BRV_Reinstate = "FAILED_SNAPSHOT": why = "no snapshot, nothing changed: " & e: Exit Function
+	End If
+	If BR_Item(d, "BRDeprovAddedToGroup") = "1" And canon <> "" Then
+		Set g = BRV_GetGroup(db, gDvDeny)
+		If g Is Nothing Then
+			BRV_Reinstate = "FAILED_GROUP": why = "deny group " & gDvDeny & " not found: nothing changed, the user may still be blocked": Exit Function
+		End If
+		e = BRV_SnapGroupOnce(g, snapDir)
+		If e <> "" Then
+			BRV_Reinstate = "FAILED_SNAPSHOT": why = "no snapshot of the deny group, nothing changed: " & e: Exit Function
+		End If
+		If BRV_IsMember(g, canon) Then
+			If Not BRV_RemoveMember(g, canon) Then
+				BRV_Reinstate = "FAILED_CONFLICT": why = "could not save " & gDvDeny & " (edited by someone else?): still blocked, run again": Exit Function
+			End If
+			lifted = True
+		End If
+		If IsElement(gDvMem(canon)) Then Erase gDvMem(canon)
+	End If
+	' (LotusScript has no Array() function: Split builds the list)
+	marks = Split("BRDeprovState,BRDeprovSince,BRDeprovAddedToGroup,BRDeprovName,BRDeprovRun,BRDeprovBy,BRDeprovReason", ",")
+	For j = 0 To UBound(marks)
+		If d.HasItem(CStr(marks(j))) Then Call d.RemoveItem(CStr(marks(j)))
+	Next
+	Call d.ReplaceItemValue("BRDeprovReinstated", Now)
+	If Not d.Save(False, False) Then
+		BRV_Reinstate = "FAILED_SAVE"
+		why = BR_IIfStr(lifted, "block lifted, but the marks could not be removed (the next run finishes it)", "marks could not be removed (edited by someone else?): run again")
+		Exit Function
+	End If
+	BRV_Reinstate = "REINSTATED"
+	why = delName & " is back in AD: " & BR_IIfStr(lifted, "removed from " & gDvDeny, "deny group left as it was (the name was not added by BulkReg)") & ", marks removed"
+	Exit Function
+ErrH:
+	BRV_Reinstate = "FAILED_REINSTATE": why = Error$ & " (err " & Err & ", line " & Erl & ")"
+	BR_Log LVL_ERROR, "Deprovision: reinstate " & nid & " failed: " & why
+	Exit Function
+End Function
+
+' ---------- request file: nid,unid,status,timestamp,run,reqId,mailAct,vaultAct,name (name last: it may contain commas) ----------
+Sub BRV_ReqLine(nid As String, unid As String, status As String, reqId As String, delName As String, mailAct As Integer, vaultAct As Integer)
+	Call BR_AppendLine(gDvReqFile, UCase$(nid) & "," & UCase$(unid) & "," & status & "," & Format$(Now, "yyyy-mm-dd hh:nn:ss") & "," & gRunID & "," & reqId & "," & mailAct & "," & vaultAct & "," & delName)
+End Sub
+
+' Reads DEPROV_requested.txt once: SENDING / SENT mark a user as requested, a later CANCELLED line (written by hand
+' after checking the Administration Requests database) clears it.
+' False = the file exists but cannot be read (the caller stops: a request could otherwise be sent twice).
+Function BRV_LoadRequests() As Boolean
+	On Error GoTo ErrH
+	Dim fh As Integer, txt As String, p As Variant
+	Erase gDvReq
+	If Dir$(gDvReqFile) = "" Then
+		BRV_LoadRequests = True: Exit Function
+	End If
+	fh = FreeFile()
+	Open gDvReqFile For Input As #fh Charset = "UTF-8"
+	Do Until EOF(fh)
+		Line Input #fh, txt
+		txt = Replace(txt, Uchr$(&HFEFF), "")
+		p = Split(txt, ",")
+		If UBound(p) >= 2 Then
+			Select Case UCase$(Trim$(CStr(p(2))))
+			Case "SENDING", "SENT"
+				gDvReq("N" & UCase$(Trim$(CStr(p(0))))) = CStr(p(2))
+				If Trim$(CStr(p(1))) <> "" Then gDvReq("U" & UCase$(Trim$(CStr(p(1))))) = CStr(p(2))
+			Case "CANCELLED"
+				If IsElement(gDvReq("N" & UCase$(Trim$(CStr(p(0)))))) Then Erase gDvReq("N" & UCase$(Trim$(CStr(p(0)))))
+				If IsElement(gDvReq("U" & UCase$(Trim$(CStr(p(1)))))) Then Erase gDvReq("U" & UCase$(Trim$(CStr(p(1)))))
+			End Select
+		End If
+	Loop
+	Close #fh
+	BRV_LoadRequests = True
+	Exit Function
+ErrH:
+	BR_Log LVL_ERROR, "Deprovision: cannot read " & gDvReqFile & ": " & Error$
+	On Error Resume Next
+	Close #fh
+	Exit Function
+End Function
+
+' UNIDs of users that 03 - Register Batch registered (Result REGISTERED*) in <BatchDir>\BATCH-*_results.csv. Returns the count.
+Function BRV_LoadBulkRegRecords() As Long
+	On Error GoTo ErrH
+	Dim bdir As String, f As String, files() As String, nf As Integer, j As Integer, fh As Integer, txt As String
+	Dim cols List As Integer, delim As String, parts As Variant, isFirst As Boolean, u As String, n As Long
+	Erase gDvBR
+	bdir = BR_BatchDir()
+	ReDim files(0)
+	f = Dir$(bdir & "BATCH-*_results.csv", 0)
+	Do While f <> ""                                   ' collect first: no other Dir$ call may run inside this loop
+		ReDim Preserve files(nf)
+		files(nf) = f: nf = nf + 1
+		f = Dir$()
+	Loop
+	For j = 0 To nf - 1
+		fh = FreeFile()
+		Open bdir & files(j) For Input As #fh Charset = "UTF-8"
+		isFirst = True
+		Do Until EOF(fh)
+			Line Input #fh, txt
+			If isFirst Then
+				Call BR_CsvHeader(txt, delim, cols)
+				isFirst = False
+				If Not IsElement(cols("unid")) Or Not IsElement(cols("result")) Then Exit Do     ' old format without UNID
+			ElseIf Trim$(txt) <> "" Then
+				parts = BR_CsvSplit(txt, delim)
+				If Left$(UCase$(BR_CsvGet(parts, cols, "Result")), 10) = "REGISTERED" Then
+					u = UCase$(BR_CsvGet(parts, cols, "UNID"))
+					If u <> "" Then
+						If Not IsElement(gDvBR(u)) Then n = n + 1
+						gDvBR(u) = files(j)
+					End If
+				End If
+			End If
+		Loop
+		Close #fh
+	Next
+	BR_Log LVL_INFO, "Deprovision: " & n & " users with a BulkReg registration record in " & nf & " results file(s)"
+	BRV_LoadBulkRegRecords = n
+	Exit Function
+ErrH:
+	BR_Log LVL_ERROR, "Deprovision: reading the results files failed: " & Error$ & " (err " & Err & ", line " & Erl & ")"
+	On Error Resume Next
+	Close #fh
+	BRV_LoadBulkRegRecords = -1
+	Exit Function
+End Function
+
+' ---------- mail path index: every document with a MailFile item (Person, mail-in database, resource ...) ----------
+Function BRV_MailKey(p As String) As String
+	Dim s As String
+	s = LCase$(Trim$(Replace(p, "/", "\")))
+	Do While Left$(s, 1) = "\"
+		s = Mid$(s, 2)
+	Loop
+	If Right$(s, 4) = ".nsf" Then s = Left$(s, Len(s) - 4)
+	BRV_MailKey = s
+End Function
+
+Sub BRV_BuildMailIdx(db As NotesDatabase)
+	On Error GoTo ErrH
+	Dim col As NotesDocumentCollection, d As NotesDocument, k As String
+	gDvMailTried = True
+	gDvMailOk = False
+	Erase gDvMail
+	Set col = db.Search({MailFile != ""}, Nothing, 0)
+	Set d = col.GetFirstDocument()
+	Do While Not (d Is Nothing)
+		k = BRV_MailKey(BR_Item(d, "MailFile"))
+		If k <> "" Then
+			If IsElement(gDvMail(k)) Then gDvMail(k) = gDvMail(k) + 1 Else gDvMail(k) = 1
+		End If
+		Set d = col.GetNextDocument(d)
+	Loop
+	gDvMailOk = True
+	Exit Sub
+ErrH:
+	gDvMailOk = False
+	BR_Log LVL_ERROR, "Deprovision: mail path index failed: " & Error$ & " (err " & Err & ", line " & Erl & ")"
+	Exit Sub
+End Sub
+
+' ---------- names and groups ----------
+' The name BulkReg put in the deny group (stamped at DISABLE), else the current registered name
+Function BRV_DenyName(d As NotesDocument, cur As String) As String
+	Dim s As String
+	s = Trim$(BR_Item(d, "BRDeprovName"))
+	If s = "" Then s = cur
+	BRV_DenyName = s
+End Function
+
+' Membership read through a NEW database object, so no document cached earlier in this run is used.
+' 1 = member, 0 = not a member, -1 = cannot read the group.
+Function BRV_FreshMember(db As NotesDatabase, canon As String) As Integer
+	On Error GoTo ErrH
+	Dim fdb As NotesDatabase, g As NotesDocument
+	BRV_FreshMember = -1
+	Set fdb = New NotesDatabase("", "")
+	If Not fdb.Open(db.Server, db.FilePath) Then Exit Function
+	Set g = BRV_GetGroup(fdb, gDvDeny)
+	If g Is Nothing Then Exit Function
+	If BRV_IsMember(g, canon) Then BRV_FreshMember = 1 Else BRV_FreshMember = 0
+	Set g = Nothing
+	Set fdb = Nothing
+	Exit Function
+ErrH:
+	BRV_FreshMember = -1
+	Exit Function
+End Function
+
+Function BRV_InSel(d As NotesDocument) As Boolean
+	Dim v As Variant
+	v = Evaluate(gDvSel, d)
+	If IsArray(v) Then
+		If IsNumeric(v(0)) Then BRV_InSel = (CDbl(v(0)) = 1)
+	End If
+End Function
+
+' First hierarchical value of FullName (the registered name), "" when there is none
+Function BRV_HierName(d As NotesDocument) As String
+	Dim v As Variant, i As Integer
+	If Not d.HasItem("FullName") Then Exit Function
+	v = d.GetItemValue("FullName")
+	For i = 0 To UBound(v)
+		If InStr(CStr(v(i)), "/") > 0 Then
+			BRV_HierName = Trim$(CStr(v(i)))
+			Exit Function
+		End If
+	Next
+End Function
+
+' Lower-case canonical form for comparisons (cn=a/o=b)
+Function BRV_Canon(s As String) As String
+	Dim nn As NotesName
+	If Trim$(s) = "" Then Exit Function
+	Set nn = New NotesName(Trim$(s))
+	BRV_Canon = LCase$(nn.Canonical)
+End Function
+
+Function BRV_GetGroup(db As NotesDatabase, gname As String) As NotesDocument
+	On Error GoTo ErrH
+	Dim vw As NotesView, col As NotesDocumentCollection, g As NotesDocument, k As String
+	Set vw = db.GetView("($VIMGroups)")
+	If Not (vw Is Nothing) Then Set g = vw.GetDocumentByKey(gname, True)
+	If g Is Nothing Then
+		k = LCase$(Replace(Trim$(gname), {"}, ""))
+		Set col = db.Search({Form = "Group" & @LowerCase(ListName) = "} & k & {"}, Nothing, 0)
+		If col.Count = 1 Then Set g = col.GetFirstDocument()
+	End If
+	Set BRV_GetGroup = g
+	Exit Function
+ErrH:
+	BR_Log LVL_WARN, "Deprovision: group lookup " & gname & " failed: " & Error$
+	Exit Function
+End Function
+
+Sub BRV_LoadMembers(g As NotesDocument, lst List As String, label As String)
+	Dim v As Variant, i As Integer
+	If Not g.HasItem("Members") Then Exit Sub
+	v = g.GetItemValue("Members")
+	For i = 0 To UBound(v)
+		If Trim$(CStr(v(i))) <> "" Then lst(BRV_Canon(CStr(v(i)))) = label
+	Next
+End Sub
+
+Function BRV_ListCount(lst List As String) As Long
+	Dim n As Long
+	ForAll x In lst
+		n = n + 1
+	End ForAll
+	BRV_ListCount = n
+End Function
+
+Function BRV_IsMember(g As NotesDocument, canon As String) As Boolean
+	Dim v As Variant, i As Integer
+	If canon = "" Or Not g.HasItem("Members") Then Exit Function
+	v = g.GetItemValue("Members")
+	For i = 0 To UBound(v)
+		If BRV_Canon(CStr(v(i))) = canon Then
+			BRV_IsMember = True
+			Exit Function
+		End If
+	Next
+End Function
+
+' Adds one name and saves WITHOUT forcing (False = edited by someone else since it was read: run again)
+Function BRV_AddMember(g As NotesDocument, nm As String) As Boolean
+	On Error GoTo ErrH
+	Dim it As NotesItem, nn As NotesName
+	Set nn = New NotesName(nm)
+	Set it = g.GetFirstItem("Members")
+	If it Is Nothing Then
+		Set it = g.ReplaceItemValue("Members", nn.Canonical)
+	ElseIf Trim$(it.Text) = "" Then
+		Set it = g.ReplaceItemValue("Members", nn.Canonical)
+	Else
+		Call it.AppendToTextList(nn.Canonical)
+	End If
+	it.IsNames = True
+	BRV_AddMember = g.Save(False, False)
+	Exit Function
+ErrH:
+	BR_Log LVL_ERROR, "Deprovision: adding " & nm & " to the deny group failed: " & Error$
+	Exit Function
+End Function
+
+Function BRV_RemoveMember(g As NotesDocument, canon As String) As Boolean
+	On Error GoTo ErrH
+	Dim v As Variant, keep() As String, i As Integer, n As Integer, it As NotesItem
+	If Not g.HasItem("Members") Then
+		BRV_RemoveMember = True: Exit Function
+	End If
+	v = g.GetItemValue("Members")
+	ReDim keep(UBound(v))
+	For i = 0 To UBound(v)
+		If BRV_Canon(CStr(v(i))) <> canon Then
+			keep(n) = CStr(v(i)): n = n + 1
+		End If
+	Next
+	If n = 0 Then
+		Set it = g.ReplaceItemValue("Members", "")
+	Else
+		ReDim Preserve keep(n - 1)
+		Set it = g.ReplaceItemValue("Members", keep)
+	End If
+	it.IsNames = True
+	BRV_RemoveMember = g.Save(False, False)
+	Exit Function
+ErrH:
+	BR_Log LVL_ERROR, "Deprovision: removing a name from the deny group failed: " & Error$
+	Exit Function
+End Function
+
+' Days since a date-time item; -1 when missing or not a date
+Function BRV_DaysSince(d As NotesDocument, itm As String) As Long
+	On Error GoTo ErrH
+	Dim v As Variant
+	BRV_DaysSince = -1
+	If Not d.HasItem(itm) Then Exit Function
+	v = d.GetItemValue(itm)
+	If IsDate(v(0)) Then BRV_DaysSince = Fix(CDbl(Now) - CDbl(CDat(v(0))))
+	Exit Function
+ErrH:
+	BRV_DaysSince = -1
+	Exit Function
+End Function
+
+' DXL snapshot of a document into the restricted folder. Returns "" when written, else the error text.
+Function BRV_Snap(d As NotesDocument, folder As String, fname As String) As String
+	On Error GoTo ErrH
+	Dim dxlEx As NotesDXLExporter, dxl As String, fh As Integer
+	If d Is Nothing Then
+		BRV_Snap = "document not found": Exit Function
+	End If
+	Set dxlEx = gSession.CreateDXLExporter()
+	dxl = dxlEx.Export(d)
+	If Len(dxl) < 50 Then
+		BRV_Snap = "DXL export returned no content": Exit Function
+	End If
+	fh = FreeFile()
+	Open folder & fname For Output As #fh Charset = "UTF-8"
+	Print #fh, dxl
+	Close #fh
+	Exit Function
+ErrH:
+	BRV_Snap = Error$ & " (err " & Err & ")"
+	On Error Resume Next
+	Close #fh
+	Exit Function
+End Function
+
+Function BRV_SnapGroupOnce(g As NotesDocument, folder As String) As String
+	Dim e As String
+	If gDvGrpSnap Then Exit Function
+	e = BRV_Snap(g, folder, "GROUP_" & g.NoteID & "_before.dxl")
+	If e = "" Then gDvGrpSnap = True
+	BRV_SnapGroupOnce = e
+End Function
+
+' One audit row (results CSV of the run + audit CSV + central log)
+Sub BRV_AuditRow(db As NotesDatabase, nid As String, res As String, why As String, dur As Double)
+	On Error GoTo ErrH
+	Dim d As NotesDocument, u As BRUser
+	Call BR_ClearUser(u)
+	u.NoteID = nid
+	On Error Resume Next
+	Set d = db.GetDocumentByID(nid)
+	Err = 0
+	On Error GoTo ErrH
+	If Not (d Is Nothing) Then
+		If Not d.IsDeleted Then
+			u.UNID = d.UniversalID
+			u.FullNameBefore = BR_Item(d, "FullName")
+			u.ShortName = BR_PickShortName(d)
+			u.InternetAddress = BR_Item(d, "InternetAddress")
+			u.HomeServer = BR_Item(d, "MailServer")
+			u.MailFile = BR_Item(d, "MailFile")
+		End If
+	End If
+	If dur < 0 Then dur = 0
+	Call BR_Audit(u, gMode, "DEPROVISION", res, dur, why)
+	Exit Sub
+ErrH:
+	BR_Log LVL_WARN, "Audit row for " & nid & " failed: " & Error$
+	Exit Sub
+End Sub

@@ -25,7 +25,7 @@ Helper commands below are run in a Command Prompt on the workstation from the ki
 | Start of day | S1–S5 | 10 min |
 | Register new users (per batch) | R1–R11 | 1–3 h per 1,000 users |
 | End of day | N1–N4 | 10 min |
-| Weekly | W1–W2 | 1–2 h |
+| Weekly | W1–W3 | 1–2 h |
 | Monthly | M1–M2 | 30 min |
 
 ---
@@ -83,6 +83,34 @@ Helper commands below are run in a Command Prompt on the workstation from the ki
 |---|---|---|
 | W1 | Run **Runbook 1, phase B (Check)**: mail lists from the 4 servers, 09 - Reconcile, cluster report. | `2_exceptions.csv` has no Critical or High rows; coverage 100 % on all 4 members; `_duplicates.csv` has no new `DO_NOT_REGISTER` rows |
 | W2 | Anything not OK in W1 | Plan a change window and run **Runbook 1, phases C–E** |
+| W3 | **AD leavers** (agent 15), the day after DirSync's weekly **full resync**: see W3 below | Plan read, approved changes done |
+
+### W3. Deprovision users deleted in Active Directory (agent 15)
+
+DirSync does **not** delete registered users when their AD account is deleted (HCL 14.5). It only marks them at its next **full resync** (default: about once a week). Agent 15 finds those marks and takes the users out in two stages: **DISABLE** (added to the deny group, reversible), then after `DeprovGraceDays` (30) **DELETE** through AdminP. A user who is back in AD before that is **reinstated** automatically.
+
+**Once, before the first live run (P1–P6):**
+
+| # | Do | OK when |
+|---|---|---|
+| P1 | Directory Sync Configuration document, Basics tab: **"Create Admin Delete request for registered Domino users upon Active Directory delete" = No** (the HCL default). Otherwise DirSync deletes users itself, without the grace period and the checks below. | Field is No |
+| P2 | Create the group in `DeprovDenyGroup` (for example `BulkReg-Deny-ADLeavers`), type **Deny List only**, and add it to **Not access server** on the Security tab of **every** server's Server document. Agent 15 checks the group type (`DeprovDenyGroupType=3`) but **cannot** check the Server documents: do it by hand. Deleted users stay in this group for good; when it becomes very large, start a second group and nest it. | Group exists; listed on all servers |
+| P3 | Create `DeprovProtectGroup` (for example `BulkReg-Never-Deprovision`) with service accounts, administrators and anyone on **legal hold**. Direct members only: nested groups are not expanded. | Group exists |
+| P4 | **Legal / compliance approval** for the mail and ID rules: `DeprovMailAction=2` deletes the mail file on every replica (no recovery except from backup); `DeprovVaultAction=0` keeps the ID in the vault, marked inactive. Set `DeprovMailAction=0` if mail must be retained. | Approval in the ticket |
+| P5 | **Pilot the detection rule:** delete 1–2 **test** accounts in AD, wait for (or start) a DirSync full resync, open the Person documents. The built-in rule expects `AvailableForDirSync` present and `objectGUID`, `$$LdapDN` gone (based on a Domino 11 report, not on HCL documentation). If your directory looks different, set `DeprovSelect` to a selection formula that matches only those users. | Dry run lists exactly the test users as `WOULD_DISABLE`. No test user shows `SKIP_AMBIGUOUS_NAME` (name lookup works) or `SKIP_NO_BULKREG_RECORD` (registered by 03). Every other `SKIP_NO_BULKREG_RECORD` row is a Domino-native account the rule also matches: proof that the BulkReg-record check is needed |
+| P6 | Pilot the stages with `DeprovGraceDays=1` on the test users (in a small test directory the mass-change brake allows only 1 change of each kind per run: pilot with one test user at a time, or raise `DeprovStopPercent` for the pilot only): DISABLE → next day DELETE → check the Administration Requests database, the deny group and that the mail file is gone on all 4 servers. Also restore one test account in AD during the grace period: it must come back as `REINSTATED`. Then set `DeprovGraceDays=30` again. | All three outcomes seen |
+
+**Every week (after the full resync):**
+
+| # | Do | Check |
+|---|---|---|
+| W3.1 | `DryRun=1`. Run **15 - Deprovision AD Leavers**. | `DEPROV_DRYRUN_<run>.csv` in `C:\BulkReg\reconcile\` |
+| W3.2 | Read the plan. `WOULD_DISABLE` = newly gone from AD. `WOULD_DELETE` = disabled for 30+ days and still gone. `WOULD_REINSTATE` = back in AD. `WAIT`, `PENDING_ADMINP` = nothing to do. `MANUAL_*`, `SKIP_*` = a person decides (Runbook 1, F7). | Every `WOULD_DELETE` name confirmed as a leaver by HR / the AD owner |
+| W3.3 | **If the run says BLOCKED** (mass-change brake): change nothing. A large number of "leavers" at once almost always means a DirSync problem (LDAP filter, Directory Assistance base, AD outage). Escalate to the DirSync / AD owner. Raise `DeprovStopPercent` only after the number is confirmed real. | Cause known |
+| W3.4 | Back up `names.nsf`. `bulkreg.cmd DryRun Off`, run 15 again, type `DEPROVISION`. `bulkreg.cmd DryRun On`. | `DEPROV_LIVE_<run>.csv`; snapshots in `C:\BulkReg\secure\DEPROV_<run>\` |
+| W3.5 | Administration Requests database: the Delete User requests run without errors (mail file deletion on every replica). | No failed requests |
+
+**Undo:** a DISABLED user is undone by removing the name from the deny group **and** the item `BRDeprovState` from the Person document (or automatically when the user is back in AD). After DELETE only backups help: the Person document from its DXL snapshot or the `names.nsf` backup, the mail file from the mail backup, the ID from the vault (marked inactive).
 
 ---
 

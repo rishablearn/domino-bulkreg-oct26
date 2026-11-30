@@ -7,9 +7,9 @@
   2. Refuses to continue when tracked files have local changes (use -Stash to set them aside and bring them back).
   3. git fetch, then shows the incoming commits and files.
   4. Asks, then runs  git pull --ff-only  (no merge commit, no overwrite; stops if the histories diverged).
-  5. Tells you what to do next: which LotusScript libraries changed and must be pasted into Designer again.
+  5. Tells you what to do next: which LotusScript files changed (install them with the jump database BulkReg_Update.nsf).
   It only touches the kit folder. It never reads or changes C:\BulkReg (config, batches, secure, ids, audit).
-  It does not change bulkreg.nsf: pasting the changed .lss files into Designer stays a manual step.
+  It does not change bulkreg.nsf itself: the jump database (README section 6) imports the changed .lss files.
 
 .PARAMETER DryRun  Fetch and show what would change; change nothing.
 .PARAMETER Yes     Do not ask before pulling.
@@ -98,10 +98,11 @@ Say "Done: now at $((GitOut rev-parse --short HEAD | Out-String).Trim())"
 $names = @($files | ForEach-Object { ($_ -split "`t")[-1] })
 $libs = @($names | Where-Object { $_ -like 'lotusscript/*' -or $_ -like 'lotusscript\*' })
 if ($libs.Count -gt 0) {
-    Write-Host 'NEXT STEP - paste these into Designer (library or agent), save, sign, Tools > Recompile All LotusScript:' -ForegroundColor Yellow
+    Write-Host 'NEXT STEP - LotusScript changed. Jump database BulkReg_Update.nsf > Actions > BulkReg Update\Update from kit: 1. CHECK, then 2. UPDATE (README section 6):' -ForegroundColor Yellow
     $libs | ForEach-Object { Write-Host "  $_" }
-    Write-Host 'Order: BulkRegCommon, BulkRegAgents, BulkRegRecover, then changed agents. Keep DryRun=1 until checked.'
+    if (@($libs | Where-Object { $_ -like '*jump*' }).Count -gt 0) { Write-Host 'lotusscript/jump changed: re-paste BulkRegUpdate (and the jump agent) into BulkReg_Update.nsf first (README 6.1).' -ForegroundColor Yellow }
+    Write-Host 'Keep DryRun=1 until checked.'
 } else {
     Write-Host 'No LotusScript files changed: nothing to paste into Designer.'
 }
-if ($names -contains 'config/bulkreg.ini') { Write-Host 'config\bulkreg.ini (the template) changed: run  scripts\windows\bulkreg.cmd IniCompare  then  IniUpgrade -Yes  for your own bulkreg.ini.' -ForegroundColor Yellow }
+if ($names -contains 'config/bulkreg.ini') { Write-Host 'config\bulkreg.ini (the template) changed: the jump database UPDATE adds the new keys (or choose 3. bulkreg.ini only, or run  bulkreg.cmd IniUpgrade -Yes).' -ForegroundColor Yellow }

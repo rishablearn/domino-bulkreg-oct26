@@ -2997,14 +2997,14 @@ End Function
 
 ' Removes ONE verified duplicate. ADMINP: DeleteUser request (documented signature: username, immediate, mailfileaction,
 ' denygroup, deletewindowsuser, idvaultaction): immediate=False (AdminP does the deletion), mail file 0 = MAILFILE_DELETE_NONE,
-' no deny group, no Windows user, vault 0 = VAULT_RETAIN. DIRECT: Remove(True) of exactly this document.
+' no deny group, no Windows user, vault 2 = VAULT_RETAIN (HCL: 0 = IDVAULT_MARK_DELETE_AS_INACTIVE, 1 = VAULT_DELETE, 2 = VAULT_RETAIN). DIRECT: Remove(True) of exactly this document.
 Function BR_DupRemove(db As NotesDatabase, d As NotesDocument, nid As String, via As String, delName As String, reqFile As String, reqId As String, why As String) As String
 	On Error GoTo ErrH
 	Dim ok As Boolean
 	reqId = ""
 	If via = "ADMINP" Then
 		If gAdminP Is Nothing Then Set gAdminP = gSession.CreateAdministrationProcess(CfgS("RegistrationServer", ""))
-		reqId = gAdminP.DeleteUser(delName, False, 0, "", False, 0)
+		reqId = gAdminP.DeleteUser(delName, False, 0, "", False, 2)
 		Call BR_AppendLine(reqFile, nid & "," & Format$(Now, "yyyy-mm-dd hh:nn:ss") & "," & gRunID & "," & reqId & "," & delName)
 		BR_DupRemove = "ADMINP_REQUESTED"
 		why = "AdminP DeleteUser request " & reqId & " for " & delName & " (mail file and vault untouched); the document disappears when AdminP has processed it"

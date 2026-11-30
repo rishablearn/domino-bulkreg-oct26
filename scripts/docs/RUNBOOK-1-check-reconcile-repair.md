@@ -148,7 +148,7 @@ Precondition: D2 done (all 4 members up), D3 done, `MailTemplate` set.
 Follow **Runbook 2, steps R1–R11** (01 → 02 → review → 03 dry → 03 live → 08 dry → 08 live → 04 → passwords) for the users 13 reported as ready for 02, and for `REMAINDER` batches from D1.
 
 ### D9. Optional: delete failed users and orphan files
-Only with written business-owner approval and a fresh `names.nsf` backup.
+Only with written business-owner approval and a fresh `names.nsf` backup. (Registered users who left the company are not handled here: that is agent 15, Runbook 2 W3.)
 - **Failed, unregistered users:** agent **14 - Delete Users**:
   1. Build a CSV with columns `NoteID`, `Include`; `Y` only on the rows to delete (an edited `_gaps.csv` or plan file works).
   2. `DryRun=1`, run 14. Read `DELETE_DRYRUN_<run>.csv`: `WOULD_DELETE` or `SKIP_*` (F4).
@@ -265,6 +265,32 @@ Snapshots of removed documents: `<PasswordDir>\DEDUP_<run>\`. This folder can ho
 | `NOT_IN_VAULT` | Vault or policy problem: never run 03 again for this user; escalate |
 | `DUPLICATE` | D4 |
 | `GONE`, `OK` | Nothing |
+
+### F7. Agent 15 (Deprovision AD Leavers) plan and results
+
+| Value | Meaning | Action |
+|---|---|---|
+| `DISABLE` / `DISABLED` | Registered user whose AD account is gone: added to the deny group and marked | None; deleted after the grace period |
+| `WAIT` | Disabled, grace period still running (days left in the reason) | None |
+| `DELETE` / `ADMINP_REQUESTED` | Disabled for `DeprovGraceDays` and still gone from AD: AdminP Delete User sent | Check the Administration Requests database |
+| `PENDING_ADMINP` | Request already sent, Person document still there | If it stays for days: check the request for errors |
+| `REINSTATE` / `REINSTATED` | Back in AD during the grace period: removed from the deny group, marks removed | None |
+| `BLOCKED_*` | Mass-change brake: too many users at once; nothing changed | Runbook 2 W3.3 |
+| `MANUAL_RECONNECTED` | Back in AD, `DeprovAutoReinstate=0` | Remove the name from the deny group and `BRDeprovState` by hand |
+| `MANUAL_RECONNECTED_AFTER_DELETE` | Back in AD **after** the delete request | If the user must stay: delete the request in the Administration Requests database now |
+| `SKIP_HOLD` | Marked DISABLED but someone removed the name from the deny group | Put it back to continue, or remove `BRDeprovState` to start again |
+| `SKIP_PROTECTED` | Member of `DeprovProtectGroup`, or the operator | Never touched |
+| `MANUAL_PROTECTED_DISABLED` | Disabled earlier, then added to `DeprovProtectGroup` | Remove the name from the deny group and `BRDeprovState` by hand |
+| `SKIP_NO_BULKREG_RECORD` | Not registered by 03 (no `BATCH-*_results.csv` row): may be a Domino-native account | Decide by hand; never automatic |
+| `FAILED_CONFLICT` | Group or Person document was edited by someone else at the same time | Run again |
+| `FAILED_SAVE_BLOCKED_UNMARKED` | In the deny group but not marked, and the rollback failed | Remove the name from the deny group by hand |
+| `ADMINP_REQUESTED_UNRECORDED` | Request **was sent**, Person document not marked | Nothing; `DEPROV_requested.txt` prevents a second request |
+| `FAILED_REQUEST_UNCERTAIN` | AdminP raised an error: a request **may** exist | Check the Administration Requests database. Only if there is none, add the `CANCELLED` line the reason shows to `DEPROV_requested.txt`; until then the user stays `PENDING_ADMINP` |
+| `MANUAL_DISABLED_NO_RECORD` | Disabled earlier, BulkReg registration record no longer found | Restore the `BATCH-*_results.csv` file, or lift the block by hand |
+| `SKIP_AMBIGUOUS_NAME`, `SKIP_NEEDS_HIERARCHICAL_NAME` | AdminP works by name: another person could be hit | Review by hand |
+| `SKIP_MAIL_SHARED`, `SKIP_MAIL_NOT_CHECKED` | Another Person document uses the same mail path, or it could not be checked | Decide by hand; nothing is deleted |
+| `SKIP_NOT_REGISTERED` | No certificate | Agent 14 (D9) |
+| `CHANGED_*` | State changed between plan and change | Run again |
 
 ### F6. Settings used in this runbook (`bulkreg.ini`)
 

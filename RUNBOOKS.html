@@ -418,7 +418,7 @@ footer{color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);padd
 <h4 id="d8-register-users-still-not-registered">D8. Register users still not registered</h4>
 <p>Follow <strong>Runbook 2, steps R1–R11</strong> (01 → 02 → review → 03 dry → 03 live → 08 dry → 08 live → 04 → passwords) for the users 13 reported as ready for 02, and for <code>REMAINDER</code> batches from D1.</p>
 <h4 id="d9-optional-delete-failed-users-and-orphan-files">D9. Optional: delete failed users and orphan files</h4>
-<p>Only with written business-owner approval and a fresh <code>names.nsf</code> backup.
+<p>Only with written business-owner approval and a fresh <code>names.nsf</code> backup. (Registered users who left the company are not handled here: that is agent 15, Runbook 2 W3.)
 - <strong>Failed, unregistered users:</strong> agent <strong>14 - Delete Users</strong>:
   1. Build a CSV with columns <code>NoteID</code>, <code>Include</code>; <code>Y</code> only on the rows to delete (an edited <code>_gaps.csv</code> or plan file works).
   2. <code>DryRun=1</code>, run 14. Read <code>DELETE_DRYRUN_&lt;run&gt;.csv</code>: <code>WOULD_DELETE</code> or <code>SKIP_*</code> (F4).
@@ -789,6 +789,123 @@ footer{color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);padd
 </tr>
 </tbody>
 </table></div>
+<h4 id="f7-agent-15-deprovision-ad-leavers-plan-and-results">F7. Agent 15 (Deprovision AD Leavers) plan and results</h4>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>Value</th>
+<th>Meaning</th>
+<th>Action</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>DISABLE</code> / <code>DISABLED</code></td>
+<td>Registered user whose AD account is gone: added to the deny group and marked</td>
+<td>None; deleted after the grace period</td>
+</tr>
+<tr>
+<td><code>WAIT</code></td>
+<td>Disabled, grace period still running (days left in the reason)</td>
+<td>None</td>
+</tr>
+<tr>
+<td><code>DELETE</code> / <code>ADMINP_REQUESTED</code></td>
+<td>Disabled for <code>DeprovGraceDays</code> and still gone from AD: AdminP Delete User sent</td>
+<td>Check the Administration Requests database</td>
+</tr>
+<tr>
+<td><code>PENDING_ADMINP</code></td>
+<td>Request already sent, Person document still there</td>
+<td>If it stays for days: check the request for errors</td>
+</tr>
+<tr>
+<td><code>REINSTATE</code> / <code>REINSTATED</code></td>
+<td>Back in AD during the grace period: removed from the deny group, marks removed</td>
+<td>None</td>
+</tr>
+<tr>
+<td><code>BLOCKED_*</code></td>
+<td>Mass-change brake: too many users at once; nothing changed</td>
+<td>Runbook 2 W3.3</td>
+</tr>
+<tr>
+<td><code>MANUAL_RECONNECTED</code></td>
+<td>Back in AD, <code>DeprovAutoReinstate=0</code></td>
+<td>Remove the name from the deny group and <code>BRDeprovState</code> by hand</td>
+</tr>
+<tr>
+<td><code>MANUAL_RECONNECTED_AFTER_DELETE</code></td>
+<td>Back in AD <strong>after</strong> the delete request</td>
+<td>If the user must stay: delete the request in the Administration Requests database now</td>
+</tr>
+<tr>
+<td><code>SKIP_HOLD</code></td>
+<td>Marked DISABLED but someone removed the name from the deny group</td>
+<td>Put it back to continue, or remove <code>BRDeprovState</code> to start again</td>
+</tr>
+<tr>
+<td><code>SKIP_PROTECTED</code></td>
+<td>Member of <code>DeprovProtectGroup</code>, or the operator</td>
+<td>Never touched</td>
+</tr>
+<tr>
+<td><code>MANUAL_PROTECTED_DISABLED</code></td>
+<td>Disabled earlier, then added to <code>DeprovProtectGroup</code></td>
+<td>Remove the name from the deny group and <code>BRDeprovState</code> by hand</td>
+</tr>
+<tr>
+<td><code>SKIP_NO_BULKREG_RECORD</code></td>
+<td>Not registered by 03 (no <code>BATCH-*_results.csv</code> row): may be a Domino-native account</td>
+<td>Decide by hand; never automatic</td>
+</tr>
+<tr>
+<td><code>FAILED_CONFLICT</code></td>
+<td>Group or Person document was edited by someone else at the same time</td>
+<td>Run again</td>
+</tr>
+<tr>
+<td><code>FAILED_SAVE_BLOCKED_UNMARKED</code></td>
+<td>In the deny group but not marked, and the rollback failed</td>
+<td>Remove the name from the deny group by hand</td>
+</tr>
+<tr>
+<td><code>ADMINP_REQUESTED_UNRECORDED</code></td>
+<td>Request <strong>was sent</strong>, Person document not marked</td>
+<td>Nothing; <code>DEPROV_requested.txt</code> prevents a second request</td>
+</tr>
+<tr>
+<td><code>FAILED_REQUEST_UNCERTAIN</code></td>
+<td>AdminP raised an error: a request <strong>may</strong> exist</td>
+<td>Check the Administration Requests database. Only if there is none, add the <code>CANCELLED</code> line the reason shows to <code>DEPROV_requested.txt</code>; until then the user stays <code>PENDING_ADMINP</code></td>
+</tr>
+<tr>
+<td><code>MANUAL_DISABLED_NO_RECORD</code></td>
+<td>Disabled earlier, BulkReg registration record no longer found</td>
+<td>Restore the <code>BATCH-*_results.csv</code> file, or lift the block by hand</td>
+</tr>
+<tr>
+<td><code>SKIP_AMBIGUOUS_NAME</code>, <code>SKIP_NEEDS_HIERARCHICAL_NAME</code></td>
+<td>AdminP works by name: another person could be hit</td>
+<td>Review by hand</td>
+</tr>
+<tr>
+<td><code>SKIP_MAIL_SHARED</code>, <code>SKIP_MAIL_NOT_CHECKED</code></td>
+<td>Another Person document uses the same mail path, or it could not be checked</td>
+<td>Decide by hand; nothing is deleted</td>
+</tr>
+<tr>
+<td><code>SKIP_NOT_REGISTERED</code></td>
+<td>No certificate</td>
+<td>Agent 14 (D9)</td>
+</tr>
+<tr>
+<td><code>CHANGED_*</code></td>
+<td>State changed between plan and change</td>
+<td>Run again</td>
+</tr>
+</tbody>
+</table></div>
 <h4 id="f6-settings-used-in-this-runbook-bulkregini">F6. Settings used in this runbook (<code>bulkreg.ini</code>)</h4>
 <div class="tw"><table>
 <thead>
@@ -879,7 +996,7 @@ footer{color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);padd
 </tr>
 <tr>
 <td>Weekly</td>
-<td>W1–W2</td>
+<td>W1–W3</td>
 <td>1–2 h</td>
 </tr>
 <tr>
@@ -1058,8 +1175,95 @@ footer{color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);padd
 <td>Anything not OK in W1</td>
 <td>Plan a change window and run <strong>Runbook 1, phases C–E</strong></td>
 </tr>
+<tr>
+<td>W3</td>
+<td><strong>AD leavers</strong> (agent 15), the day after DirSync's weekly <strong>full resync</strong>: see W3 below</td>
+<td>Plan read, approved changes done</td>
+</tr>
 </tbody>
 </table></div>
+<h4 id="w3-deprovision-users-deleted-in-active-directory-agent-15">W3. Deprovision users deleted in Active Directory (agent 15)</h4>
+<p>DirSync does <strong>not</strong> delete registered users when their AD account is deleted (HCL 14.5). It only marks them at its next <strong>full resync</strong> (default: about once a week). Agent 15 finds those marks and takes the users out in two stages: <strong>DISABLE</strong> (added to the deny group, reversible), then after <code>DeprovGraceDays</code> (30) <strong>DELETE</strong> through AdminP. A user who is back in AD before that is <strong>reinstated</strong> automatically.</p>
+<p><strong>Once, before the first live run (P1–P6):</strong></p>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>#</th>
+<th>Do</th>
+<th>OK when</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>P1</td>
+<td>Directory Sync Configuration document, Basics tab: <strong>"Create Admin Delete request for registered Domino users upon Active Directory delete" = No</strong> (the HCL default). Otherwise DirSync deletes users itself, without the grace period and the checks below.</td>
+<td>Field is No</td>
+</tr>
+<tr>
+<td>P2</td>
+<td>Create the group in <code>DeprovDenyGroup</code> (for example <code>BulkReg-Deny-ADLeavers</code>), type <strong>Deny List only</strong>, and add it to <strong>Not access server</strong> on the Security tab of <strong>every</strong> server's Server document. Agent 15 checks the group type (<code>DeprovDenyGroupType=3</code>) but <strong>cannot</strong> check the Server documents: do it by hand. Deleted users stay in this group for good; when it becomes very large, start a second group and nest it.</td>
+<td>Group exists; listed on all servers</td>
+</tr>
+<tr>
+<td>P3</td>
+<td>Create <code>DeprovProtectGroup</code> (for example <code>BulkReg-Never-Deprovision</code>) with service accounts, administrators and anyone on <strong>legal hold</strong>. Direct members only: nested groups are not expanded.</td>
+<td>Group exists</td>
+</tr>
+<tr>
+<td>P4</td>
+<td><strong>Legal / compliance approval</strong> for the mail and ID rules: <code>DeprovMailAction=2</code> deletes the mail file on every replica (no recovery except from backup); <code>DeprovVaultAction=0</code> keeps the ID in the vault, marked inactive. Set <code>DeprovMailAction=0</code> if mail must be retained.</td>
+<td>Approval in the ticket</td>
+</tr>
+<tr>
+<td>P5</td>
+<td><strong>Pilot the detection rule:</strong> delete 1–2 <strong>test</strong> accounts in AD, wait for (or start) a DirSync full resync, open the Person documents. The built-in rule expects <code>AvailableForDirSync</code> present and <code>objectGUID</code>, <code>$$LdapDN</code> gone (based on a Domino 11 report, not on HCL documentation). If your directory looks different, set <code>DeprovSelect</code> to a selection formula that matches only those users.</td>
+<td>Dry run lists exactly the test users as <code>WOULD_DISABLE</code>. No test user shows <code>SKIP_AMBIGUOUS_NAME</code> (name lookup works) or <code>SKIP_NO_BULKREG_RECORD</code> (registered by 03). Every other <code>SKIP_NO_BULKREG_RECORD</code> row is a Domino-native account the rule also matches: proof that the BulkReg-record check is needed</td>
+</tr>
+<tr>
+<td>P6</td>
+<td>Pilot the stages with <code>DeprovGraceDays=1</code> on the test users (in a small test directory the mass-change brake allows only 1 change of each kind per run: pilot with one test user at a time, or raise <code>DeprovStopPercent</code> for the pilot only): DISABLE → next day DELETE → check the Administration Requests database, the deny group and that the mail file is gone on all 4 servers. Also restore one test account in AD during the grace period: it must come back as <code>REINSTATED</code>. Then set <code>DeprovGraceDays=30</code> again.</td>
+<td>All three outcomes seen</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Every week (after the full resync):</strong></p>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>#</th>
+<th>Do</th>
+<th>Check</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>W3.1</td>
+<td><code>DryRun=1</code>. Run <strong>15 - Deprovision AD Leavers</strong>.</td>
+<td><code>DEPROV_DRYRUN_&lt;run&gt;.csv</code> in <code>C:\BulkReg\reconcile\</code></td>
+</tr>
+<tr>
+<td>W3.2</td>
+<td>Read the plan. <code>WOULD_DISABLE</code> = newly gone from AD. <code>WOULD_DELETE</code> = disabled for 30+ days and still gone. <code>WOULD_REINSTATE</code> = back in AD. <code>WAIT</code>, <code>PENDING_ADMINP</code> = nothing to do. <code>MANUAL_*</code>, <code>SKIP_*</code> = a person decides (Runbook 1, F7).</td>
+<td>Every <code>WOULD_DELETE</code> name confirmed as a leaver by HR / the AD owner</td>
+</tr>
+<tr>
+<td>W3.3</td>
+<td><strong>If the run says BLOCKED</strong> (mass-change brake): change nothing. A large number of "leavers" at once almost always means a DirSync problem (LDAP filter, Directory Assistance base, AD outage). Escalate to the DirSync / AD owner. Raise <code>DeprovStopPercent</code> only after the number is confirmed real.</td>
+<td>Cause known</td>
+</tr>
+<tr>
+<td>W3.4</td>
+<td>Back up <code>names.nsf</code>. <code>bulkreg.cmd DryRun Off</code>, run 15 again, type <code>DEPROVISION</code>. <code>bulkreg.cmd DryRun On</code>.</td>
+<td><code>DEPROV_LIVE_&lt;run&gt;.csv</code>; snapshots in <code>C:\BulkReg\secure\DEPROV_&lt;run&gt;\</code></td>
+</tr>
+<tr>
+<td>W3.5</td>
+<td>Administration Requests database: the Delete User requests run without errors (mail file deletion on every replica).</td>
+<td>No failed requests</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Undo:</strong> a DISABLED user is undone by removing the name from the deny group <strong>and</strong> the item <code>BRDeprovState</code> from the Person document (or automatically when the user is back in AD). After DELETE only backups help: the Person document from its DXL snapshot or the <code>names.nsf</code> backup, the mail file from the mail backup, the ID from the vault (marked inactive).</p>
 <hr />
 <h3 id="m-monthly">M. Monthly</h3>
 <div class="tw"><table>

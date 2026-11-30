@@ -1,0 +1,25 @@
+'=====================================================================
+' Agent name : BulkReg Update\Update from kit
+' Version    : 4.7.0  (jump database BulkReg_Update.nsf; library BulkRegUpdate 4.7.0)
+' Code       : ALL logic is in the script library BulkRegUpdate (BRU_Run). This agent only calls it.
+'
+' HOW TO INSTALL (once, in BulkReg_Update.nsf - NOT in bulkreg.nsf): create the library BulkRegUpdate first.
+'              Then a new agent with exactly this name, Shared, LotusScript,
+'              Runtime: On event > Action menu selection, Target: None. Ctrl+A, Delete, paste this WHOLE file, Ctrl+S.
+'
+' What it does: CHECK (test import into a scratch copy), UPDATE (backup, DXL import of every library and agent of the
+' kit into bulkreg.nsf, compile, sign, verify, then add new bulkreg.ini keys), or bulkreg.ini only.
+' Details: BulkRegUpdate.lss header and README.md section 6. Not compiled or run against Domino.
+'=====================================================================
+'#####################################################################
+' --- part 1: (Options) ---
+'#####################################################################
+Option Public
+Option Declare
+Use "BulkRegUpdate"
+'#####################################################################
+' --- part 2: Initialize ---
+'#####################################################################
+Sub Initialize
+	Call BRU_Run()
+End Sub
