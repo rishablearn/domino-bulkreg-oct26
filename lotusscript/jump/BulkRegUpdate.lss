@@ -75,6 +75,7 @@ Dim gULines() As String         ' report lines of this run (become Entry documen
 Dim gUNL As Integer
 Dim gUFirst As Boolean          ' first install into an empty bulkreg.nsf
 Dim gUListed List As Boolean    ' databases whose element names were written to the report
+Dim gUAgentLeaf As Boolean      ' bulkreg.nsf names its agents without "BulkReg\": new agents follow that
 Dim gUTrig As String, gUDocSet As String, gUTplLoaded As Boolean   ' agent settings of this database's own agent
 
 ' one element of the kit
@@ -99,7 +100,7 @@ Sub BRU_Run()
 
 	Set gUS = New NotesSession
 	Set ws = New NotesUIWorkspace
-	Set gULdb = Nothing: gUNote = "": gUNL = 0: gUFirst = False: Erase gUListed: gUTrig = "": gUDocSet = "": gUTplLoaded = False: gUMode = "": gUKitVer = "": gUReport = "": gUStart = Now
+	Set gULdb = Nothing: gUNote = "": gUNL = 0: gUFirst = False: Erase gUListed: gUAgentLeaf = False: gUTrig = "": gUDocSet = "": gUTplLoaded = False: gUMode = "": gUKitVer = "": gUReport = "": gUStart = Now
 	Set jdb = gUS.CurrentDatabase
 	gURun = Format$(Now, "yyyymmdd-hhnnss")
 	gUSep = "\"
@@ -203,6 +204,8 @@ Sub BRU_Run()
 	Else
 		Call BRU_Log("target " & tdb.FilePath & " | current version " & BRU_TargetVersion(tdb, els, n) & " -> " & kitVer)
 	End If
+	gUAgentLeaf = BRU_UsesLeafNames(tdb, els, n)
+	If gUAgentLeaf Then Call BRU_Log("the agents of " & tdb.FilePath & " are named without the 'BulkReg\' menu part (e.g. '01 - Preflight Check'): new agents are created the same way")
 
 	' ---------- build the DXL of every element ----------
 	For i = 0 To n - 1
@@ -238,15 +241,22 @@ Sub BRU_Run()
 	End If
 	Call BRU_RemoveDb(scratch, scratchPath)
 
-	' ---------- confirmation ----------
-	msg = "The test import into a scratch copy succeeded." & Chr$(10) & Chr$(10) & _
-	"bulkreg.nsf (" & tdb.FilePath & ") will now get " & n & " design elements from kit " & kitVer & ":" & Chr$(10) & BRU_ElemList(els, n) & Chr$(10) & _
-	BRU_Others(tdb, els, n) & _
-	"A design backup is made first. The imported elements are then signed with your ID (" & gUS.UserName & ")." & Chr$(10) & Chr$(10) & "Type UPDATE to continue:"
+	' the scratch check re-read the note IDs of the SCRATCH copy: read those of bulkreg.nsf again
+	Call BRU_FindExisting(tdb, els, n)
+
+	' ---------- confirmation (short: the full list is in the report) ----------
+	Call BRU_Log("plan for " & tdb.FilePath & ":" & Chr$(10) & BRU_ElemList(els, n) & BRU_Others(tdb, els, n))
+	msg = "TEST OK: all " & n & " elements of kit " & kitVer & " imported and compiled on a scratch copy." & Chr$(10) & Chr$(10) & _
+	"bulkreg.nsf (" & tdb.FilePath & "):" & Chr$(10) & BRU_PlanSummary(tdb, els, n) & Chr$(10) & _
+	"A design backup is made first, then the elements are imported and signed with your ID. Full list: " & gUReport & Chr$(10) & Chr$(10) & _
+	"Type UPDATE and click OK to update bulkreg.nsf now:"
 	ans = ws.Prompt(PROMPT_OKCANCELEDIT, "BulkReg Update - confirm", msg, "")
-	If IsEmpty(ans) Then ans = ""
-	If Trim$(CStr(ans)) <> "UPDATE" Then
-		Call BRU_Done("Cancelled: nothing was changed.", 64)
+	If IsEmpty(ans) Then
+		Call BRU_Done("Not updated: you cancelled the confirmation. bulkreg.nsf was NOT changed (the test on the scratch copy was OK). Run again, choose 2 and type UPDATE.", 64)
+		Exit Sub
+	End If
+	If UCase$(Trim$(CStr(ans))) <> "UPDATE" Then
+		Call BRU_Done("Not updated: you typed '" & Trim$(CStr(ans)) & "' instead of UPDATE. bulkreg.nsf was NOT changed (the test on the scratch copy was OK). Run again, choose 2 and type UPDATE.", 64)
 		Exit Sub
 	End If
 
@@ -769,7 +779,7 @@ Function BRU_BuildDxl(db As NotesDatabase, els() As BRUElem, n As Integer, i As 
 	' remove note identity (the importer matches by type and name) and, for a sibling, its name/alias/comment
 	tpl = BRU_RemoveElement(tpl, "noteinfo")
 	If isSibling Then
-		tpl = BRU_SetRootAttr(tpl, root, "name", BRU_XmlAttr(els(i).ElName))
+		tpl = BRU_SetRootAttr(tpl, root, "name", BRU_XmlAttr(BRU_NewName(els(i))))
 		tpl = BRU_RemoveRootAttr(tpl, root, "alias")
 		tpl = BRU_RemoveRootAttr(tpl, root, "comment")
 		tpl = BRU_RemoveElement(tpl, "rundata")                       ' last-run data of the sibling agent
@@ -1309,7 +1319,7 @@ Sub BRU_Done(txt As String, icon As Integer)
 	Call BRU_Log("RESULT: " & Replace(txt, Chr$(10), " | "))
 	If icon = 16 Then
 		st = "FAILED"
-	ElseIf Left$(txt, 9) = "Cancelled" Then
+	ElseIf Left$(txt, 9) = "Cancelled" Or Left$(txt, 12) = "Not updated:" Then
 		st = "CANCELLED"
 	Else
 		st = "FINISHED"
@@ -1481,6 +1491,59 @@ Sub BRU_RemoveDb(db As NotesDatabase, path As String)
 	If Err <> 0 Then Call BRU_Log("WARNING: could not remove " & path & ": delete it by hand")
 	Err = 0
 End Sub
+
+' Name a NEW element gets: the kit name, or for an agent in a database that names its agents without the menu part,
+' the part after the last backslash ("14 - Delete Users")
+Function BRU_NewName(e As BRUElem) As String
+	Dim i As Integer
+	BRU_NewName = e.ElName
+	If e.Kind <> "AGENT" Or Not gUAgentLeaf Then Exit Function
+	For i = Len(e.ElName) To 1 Step -1
+		If Mid$(e.ElName, i, 1) = "\" Then
+			BRU_NewName = Mid$(e.ElName, i + 1)
+			Exit Function
+		End If
+	Next
+End Function
+
+' True when most of the kit's agents that exist in db carry a title without a backslash (no Actions-menu part)
+Function BRU_UsesLeafNames(db As NotesDatabase, els() As BRUElem, n As Integer) As Boolean
+	Dim ags List As String, i As Integer, cLeaf As Integer, cFull As Integer
+	Call BRU_TitleMap(db, False, ags)
+	For i = 0 To n - 1
+		If els(i).Kind = "AGENT" And els(i).NoteID <> "" Then
+			ForAll x In ags
+				If CStr(x) = els(i).NoteID Then
+					If InStr(ListTag(x), "\") = 0 Then cLeaf = cLeaf + 1 Else cFull = cFull + 1
+					Exit ForAll
+				End If
+			End ForAll
+		End If
+	Next
+	BRU_UsesLeafNames = (cLeaf > cFull)
+End Function
+
+' A few lines for the confirmation box: counts, the new elements by name, and how many are not in the kit
+Function BRU_PlanSummary(db As NotesDatabase, els() As BRUElem, n As Integer) As String
+	Dim i As Integer, nRep As Integer, nNew As Integer, newL As String, o As String, nO As Integer, p As Long
+	For i = 0 To n - 1
+		If els(i).NoteID = "" Then
+			nNew = nNew + 1
+			newL = newL & BR_UIIf(newL <> "", ", ", "") & BRU_NewName(els(i))
+		Else
+			nRep = nRep + 1
+		End If
+	Next
+	o = BRU_Others(db, els, n)
+	p = InStr(o, Chr$(10) & "  ")
+	Do While p > 0
+		nO = nO + 1
+		p = InStr(p + 1, o, Chr$(10) & "  ")
+	Loop
+	BRU_PlanSummary = "  replace " & nRep & " existing element(s)" & Chr$(10) & _
+	"  create " & nNew & " new: " & BR_UIIf(newL <> "", newL, "none") & Chr$(10) & _
+	BR_UIIf(nO > 0, "  " & nO & " element(s) in bulkreg.nsf are not in the kit and stay as they are (see the report)" & Chr$(10), "")
+End Function
 
 Function BRU_ElemList(els() As BRUElem, n As Integer) As String
 	Dim i As Integer, s As String

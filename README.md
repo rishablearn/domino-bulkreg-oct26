@@ -217,7 +217,7 @@ The jump database only changes when `lotusscript\jump\` changes (then repeat ste
 |---|---|---|
 | 1 | Pull the kit: `scripts\windows\BulkReg_SyncFromGitHub.ps1 -DryRun`, then without `-DryRun`. Close Designer; no BulkReg agent running. | Kit folder current |
 | 2 | Jump database > Actions > **BulkReg Update\Update from kit** > **1. CHECK**. Give the kit folder, your live `bulkreg.ini`, `bulkreg.nsf` and an output folder (remembered next time). | *CHECK OK*: every element imports and compiles on a **scratch copy**; nothing changed. The message also shows whether the audit database is usable |
-| 3 | Run it again > **2. UPDATE**, type `UPDATE`. | Design backup `bulkreg_backup_<run>.nsf`, all libraries and agents imported, compiled, signed and verified |
+| 3 | Run it again > **2. UPDATE**. After the scratch test the agent shows a short confirmation (how many elements are replaced, which are new); type `UPDATE` (any case) in its field and click **OK**. Cancel, or any other word, changes nothing and says so. | Design backup `bulkreg_backup_<run>.nsf`, all libraries and agents imported, compiled, signed and verified |
 | 4 | In the same run, answer **Yes** to the bulkreg.ini question. | Missing keys added with their comments; your values unchanged (backup `bulkreg.ini.bak.<run>`, read-back check) |
 | 5 | `bulkreg.cmd Versions`. Close and reopen `bulkreg.nsf`. | Every line PASS |
 | 6 | Pilot the release: Runbook 1, D6 with `RecoverMaxCreates=10`; agent 15: Runbook 2, W3, P1–P6. | — |

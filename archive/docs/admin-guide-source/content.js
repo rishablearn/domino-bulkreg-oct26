@@ -981,7 +981,8 @@ note("For a first install the DXL format comes from the jump database's **own** 
 h3("B17b.2a Existing bulkreg.nsf (built by hand or with an older release)");
 p("Keep it: all configuration is in bulkreg.ini, and bulkreg.nsf holds only code and its welcome page (the last-used ini path is in notes.ini). Run B17b.3 against it. The jump database then:");
 ul(
-  "matches every element by name **ignoring case, extra blanks and any alias** (`BulkReg\\01 -  Preflight Check|pf` is agent 01) and replaces it **in place** – no duplicates in the Actions menu;",
+  "names new agents the way the database names its agents (with or without the `BulkReg\\` menu part);",
+  "matches every element by name **ignoring case, extra blanks, any alias and the `BulkReg\\` menu part** (`BulkReg\\01 -  Preflight Check|pf` is agent 01) and replaces it **in place** – no duplicates in the Actions menu;",
   "creates the libraries and agents the database does not have yet (for example 12–15 on a 4.5 database), and fills an element that exists but holds no code (empty, or never saved after a compile error) using a sibling's DXL as template;",
   "sets every agent to **Action menu selection / Target None**, copied from its own agent – this also repairs agents saved with Designer's default target *All selected documents*;",
   "accepts a database that has `BulkReg\\…` agents but no BulkRegCommon library, after you confirm it;",
@@ -996,7 +997,7 @@ ol(
   "Open **BulkReg_Update.nsf** and choose **Actions > BulkReg Update > Update from kit**. Choose **1. CHECK**.",
   "Answer the four questions (remembered for next time): kit folder `C:\\BulkReg\\kit`, your live `C:\\BulkReg\\config\\bulkreg.ini`, `bulkreg.nsf` (local path), output folder `C:\\BulkReg\\update`. *Result:* **CHECK OK** – every element imports and compiles on a scratch copy; nothing was changed. The message also says whether the log database has the form and the 8 views.",
   "If the message says the **audit database is not usable**, correct LogServer / LogDb in bulkreg.ini or your access (Author or higher). If it lists **missing views or form**, run **00 - Set Up Log Database** in bulkreg.nsf (B20a). Then repeat step 3.",
-  "Run the agent again and choose **2. UPDATE**. Read the list (*replace* or *NEW* per element, and any element in bulkreg.nsf that is **not** in the kit and will not be recompiled), type `UPDATE`, click **OK**.",
+  "Run the agent again and choose **2. UPDATE**. After the scratch test a short confirmation shows how many elements are replaced and which are new (the full list, and any element in bulkreg.nsf that is not in the kit, is in the report). Type `UPDATE` (any case) in the field and click **OK**. *Result:* if it says **Not updated**, you cancelled or typed another word: nothing was changed, run again.",
   "If it lists **old agents not in the kit**, answer **Yes** to remove them (they stay in the backup) or **No** to keep them.",
   "In the same run the agent shows the **bulkreg.ini keys** it will add. Read them, click **Yes**. *Result:* N key(s) added, all your values unchanged.",
   "Read the result: **UPDATE DONE**, the backup name, the ini result and the report path (`C:\\BulkReg\\update\\<run>\\report.txt`).",
