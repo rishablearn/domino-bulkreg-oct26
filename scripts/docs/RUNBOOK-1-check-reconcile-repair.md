@@ -361,3 +361,4 @@ ID files are grouped by the short name in their name (`<shortname>_<NoteID>.id`,
 | `DuplicateMaxDelete` | `25` | `25` |
 | `DeleteUserMaxPerRun` | `25` | `5` for the first D9 run |
 | `MailClusterServers` | all 4 members | unchanged |
+| `ShortNameUnique` | `SUFFIX` | unchanged (a different person with the same short name gets `{short}{n}`; the same person stays a duplicate) |

@@ -271,6 +271,8 @@ Sub BR_RunPreflight()
 		issues = homeIssue & BR_Validate(u)
 		u.FullNameAfter = BR_ExpectedName(u)                          ' expected Notes name, e.g. Naman Kumar/Demo (CN built from the name fields in bulkreg.ini)
 
+		' (4.7.0) a short name used by another person gets a unique one (ShortNameUnique=SUFFIX) - shown here, chosen in 02
+		If InStr(issues, "ERROR:DUPLICATE_") = 0 Then issues = issues & BR_UniqueShort(u, seenShort)
 		' duplicates inside this batch
 		If u.ShortName <> "" Then
 			If IsElement(seenShort(LCase$(u.ShortName))) Then issues = issues & "ERROR:Duplicate ShortName in batch (" & seenShort(LCase$(u.ShortName)) & "); " Else seenShort(LCase$(u.ShortName)) = u.NoteID
@@ -571,7 +573,8 @@ Sub BR_RunBuildBatch()
 			End If
 			nRows = nRows + 1
 			rowsIn = rowsIn + 1
-			issues = homeIssue & BR_Validate(u)
+			issues = homeIssue & BR_Validate(u)                  ' with the ORIGINAL short name: an old ID file of this user is found
+			If InStr(issues, "ERROR:DUPLICATE_") = 0 Then issues = issues & BR_UniqueShort(u, seenShort)   ' (4.7.0) then a unique short name if another person has it
 			If u.ShortName <> "" Then
 				If IsElement(seenShort(LCase$(u.ShortName))) Then issues = issues & "ERROR:Duplicate ShortName in batch; " Else seenShort(LCase$(u.ShortName)) = u.NoteID
 			End If
@@ -775,7 +778,7 @@ Sub BR_RunRegisterBatch()
 	Dim db As NotesDatabase, u As BRUser
 	Dim bfile As String, bname As String, bdir As String, fh As Integer, txt As String
 	Dim cols List As Integer, delim As String, parts As Variant, isFirst As Boolean
-	Dim nid() As String, gid() As String, hs() As String, ou() As String, po() As String, gr() As String, vs() As String, un() As String, mf() As String, mn() As String, cr() As String, na() As String, fn() As String
+	Dim nid() As String, gid() As String, hs() As String, ou() As String, po() As String, gr() As String, vs() As String, un() As String, mf() As String, mn() As String, cr() As String, na() As String, fn() As String, sn() As String
 	Dim repText As String, repSeen List As String
 	Dim n As Long, i As Long, seen List As String, srvCount List As Long, srvText As String, hk As String
 	Dim nExcluded As Long, maxRows As Long, pauseMs As Long, maxConsec As Long
@@ -842,7 +845,7 @@ Sub BR_RunRegisterBatch()
 					Error 6005, "NoteID " & BR_CsvGet(parts, cols, "NoteID") & " is listed twice in the batch file"
 				End If
 				seen(BR_CsvGet(parts, cols, "NoteID")) = "1"
-				ReDim Preserve nid(n) As String, gid(n) As String, hs(n) As String, ou(n) As String, po(n) As String, gr(n) As String, vs(n) As String, un(n) As String, mf(n) As String, mn(n) As String, cr(n) As String, na(n) As String, fn(n) As String
+				ReDim Preserve nid(n) As String, gid(n) As String, hs(n) As String, ou(n) As String, po(n) As String, gr(n) As String, vs(n) As String, un(n) As String, mf(n) As String, mn(n) As String, cr(n) As String, na(n) As String, fn(n) As String, sn(n) As String
 				nid(n) = BR_CsvGet(parts, cols, "NoteID")
 				gid(n) = BR_CsvGet(parts, cols, "objectGUID")
 				un(n) = BR_CsvGet(parts, cols, "UNID")
@@ -852,6 +855,7 @@ Sub BR_RunRegisterBatch()
 				na(n) = BR_CsvGet(parts, cols, "FullNameAfter")
 				If na(n) = "" Then na(n) = BR_CsvGet(parts, cols, "NotesName")
 				fn(n) = BR_CsvGet(parts, cols, "FirstName")
+				sn(n) = BR_CsvGet(parts, cols, "ShortName")          ' (4.7.0) the reviewed (possibly made unique) short name
 				hs(n) = BR_CsvGet(parts, cols, "HomeServer")
 				ou(n) = BR_CsvGet(parts, cols, "OrgUnit")
 				po(n) = BR_CsvGet(parts, cols, "Policy")
@@ -936,7 +940,7 @@ Sub BR_RunRegisterBatch()
 	Call BR_DupIndexLoad(db)                                 ' duplicate guard (4.3.0): never register a second identity for an existing registered user
 	tChunk = Timer
 	For i = 0 To n - 1
-		res = BR_RegisterOne(db, nid(i), un(i), gid(i), hs(i), mf(i), mn(i), ou(i), po(i), gr(i), vs(i), cr(i), na(i), fn(i))
+		res = BR_RegisterOne(db, nid(i), un(i), gid(i), hs(i), mf(i), mn(i), ou(i), po(i), gr(i), vs(i), cr(i), na(i), fn(i), sn(i))
 		If gMode = "LIVE" Then Call BR_AppendLine(flagFile, "heartbeat " & Format$(Now, "yyyy-mm-dd hh:nn:ss") & " " & (i + 1) & "/" & n)   ' last-activity time for the stale-run check
 		Select Case Left$(res, 2)
 		Case "OK"
@@ -1058,12 +1062,12 @@ End Function
 ' Values come from the reviewed batch file. Every outcome writes an audit
 ' row (and a results row). Errors never stop the batch.
 '---------------------------------------------------------------------
-Function BR_RegisterOne(db As NotesDatabase, noteID As String, unid As String, bGuid As String, bHome As String, bMailFile As String, bMailNote As String, bOU As String, bPolicy As String, bGroups As String, bVault As String, bReplicas As String, bNameAfter As String, bFirst As String) As String
+Function BR_RegisterOne(db As NotesDatabase, noteID As String, unid As String, bGuid As String, bHome As String, bMailFile As String, bMailNote As String, bOU As String, bPolicy As String, bGroups As String, bVault As String, bReplicas As String, bNameAfter As String, bFirst As String, bShort As String) As String
 	Dim doc As NotesDocument, reg As NotesRegistration, u As BRUser
 	Dim t0 As Double, issues As String, userPwd As String, mailFile As String
 	Dim stage As String, emsg As String, homeCanon As String, nn As NotesName
 	Dim foundOn As String, rl As Variant, ri As Integer, repOK As Boolean, nameProb As String, titleRes As String, aclRes As String, bkRes As String
-	Dim paramDump As String, cnProb As String, nameNote As String
+	Dim paramDump As String, cnProb As String, nameNote As String, holders As String
 	t0 = Timer
 	On Error GoTo ErrH
 
@@ -1160,6 +1164,34 @@ Function BR_RegisterOne(db As NotesDatabase, noteID As String, unid As String, b
 		BR_Log LVL_ERROR, "VALIDATION " & u.FullNameBefore & " : " & issues
 		BR_RegisterOne = "FAIL:validation"
 		Exit Function
+	End If
+
+	' (4.7.0) the short name of the reviewed batch row: 02 may have made it unique (ShortNameUnique=SUFFIX). The checks
+	' above ran with the ORIGINAL short name, so an old ID file / vault ID of THIS user was still found. Re-checked live:
+	' someone may have taken the unique name since the batch was built.
+	If BR_ShortUniqueOn() And bShort <> "" And LCase$(bShort) <> LCase$(u.ShortName) Then
+		holders = BR_ShortTakenBy(bShort, CStr(u.NoteID))
+		If holders <> "" Then
+			Call BR_Audit(u, gMode, "REGISTER", "SKIPPED_DUPLICATE", BR_Elapsed(t0), "the short name " & bShort & " of the batch row is used by NoteID " & holders & " since the batch was built: rebuild the batch (02)")
+			BR_Log LVL_WARN, "SKIP short name " & bShort & " now taken: " & u.FullNameBefore
+			BR_RegisterOne = "SKIP:duplicate"
+			Exit Function
+		End If
+		BR_Log LVL_INFO, "Short name " & u.ShortName & " -> " & bShort & " (unique, from the batch) for " & u.FullNameBefore
+		issues = issues & "short name " & u.ShortName & " -> " & bShort & " (unique); "
+		Call BR_SetShortName(u, bShort)
+	End If
+	' (4.7.0) the final short name must not belong to a REGISTERED user now (also one registered earlier in this run,
+	' or a batch built before 4.7.0): Domino would refuse it (EnforceUniqueShortName) or create a second holder
+	If BR_ShortUniqueOn() And gRegIdxOn And u.ShortName <> "" Then
+		If IsElement(gRegIdx("s:" & BR_NormKey(u.ShortName))) Then
+			If gRegIdx("s:" & BR_NormKey(u.ShortName)) <> CStr(u.NoteID) Then
+				Call BR_Audit(u, gMode, "REGISTER", "SKIPPED_DUPLICATE", BR_Elapsed(t0), "the short name " & u.ShortName & " belongs to the registered NoteID " & gRegIdx("s:" & BR_NormKey(u.ShortName)) & ": rebuild the batch (02), it gives this user a unique short name")
+				BR_Log LVL_WARN, "SKIP short name " & u.ShortName & " registered by another user: " & u.FullNameBefore
+				BR_RegisterOne = "SKIP:duplicate"
+				Exit Function
+			End If
+		End If
 	End If
 
 	BR_Log LVL_DEBUG, "Prepared " & u.FullNameBefore & " noteid=" & u.NoteID & " guid=" & u.GUID & _
@@ -3438,7 +3470,7 @@ Sub BR_RunExport()
 	Dim db As NotesDatabase, col As NotesDocumentCollection, doc As NotesDocument
 	Dim u As BRUser, st As NotesStream, outFile As String, ln As String, secDir As String
 	Dim nOut As Long, nSkip As Long, issues As String, pw As String, idDirForImport As String
-	Dim genPw As Boolean, ans As Variant, t0 As Double
+	Dim genPw As Boolean, ans As Variant, t0 As Double, seen05 List As String
 
 	If Not BR_Init("ExportBatchReg") Then Exit Sub
 
@@ -3471,6 +3503,8 @@ Sub BR_RunExport()
 		t0 = Timer
 		Call BR_ReadUser(doc, u)
 		issues = BR_AssignHome(u) & BR_Validate(u)      ' AUTO home server from the HomeServers pool
+		If InStr(issues, "ERROR:DUPLICATE_") = 0 Then issues = issues & BR_UniqueShort(u, seen05)   ' (4.7.0) as 02
+		If u.ShortName <> "" Then seen05(LCase$(u.ShortName)) = CStr(u.NoteID)
 		If InStr(issues, "ERROR:") > 0 Or InStr(issues, "SKIP:") > 0 Then
 			nSkip = nSkip + 1
 			BR_Log LVL_WARN, "SKIP " & u.FullNameBefore & " : " & issues

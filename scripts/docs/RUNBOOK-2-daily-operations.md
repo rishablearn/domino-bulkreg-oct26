@@ -45,13 +45,13 @@ Helper commands below are run in a Command Prompt on the workstation from the ki
 
 ## R. Register new users (one batch)
 
-**R0. First time only:** run R1–R11 once with a **2-user pilot** batch (set `Include=N` on all other rows in R3). Check both users fully before the first real batch.
+**R0. First time only:** run R1–R11 once with a **2-user pilot** batch (set `Include=N` on all other rows in R3). Check both users fully before the first real batch. If 02 made a short name unique (`WARN:SHORTNAME_MADE_UNIQUE`), include one such user and, after the next full DirSync resync, check that the Person document still has the unique `ShortName` (README section 5).
 
 | # | Do | Check |
 |---|---|---|
 | R1 | Run **01 - Preflight Check**. | 0 errors. Create any mail folder listed in `C:\BulkReg\audit\BulkReg_Preflight_<run>_mailfolders.txt` on **all 4** servers before going on. |
 | R2 | Run **02 - Build Batch**. | `C:\BulkReg\batches\BATCH-<id>.csv` + `_summary.txt`. Nothing registered yet. Users without an Internet address are in `…_skipped_no_internet_address.csv` (picked up automatically once AD provides it). |
-| R3 | **Review** `BATCH-<id>.csv` in Excel: names (`NotesName`, `FullNameAfter`), `HomeServer`, `MailFile`, policy. Set `Include=N` for anyone who must not be registered. Save as **CSV UTF-8**. | You would sign this list off |
+| R3 | **Review** `BATCH-<id>.csv` in Excel: names (`NotesName`, `FullNameAfter`), `HomeServer`, `MailFile`, policy. Rows with `WARN:SHORTNAME_MADE_UNIQUE` in `Issues`: the short name from AD already belongs to another registered person (different `objectGUID`), so this user gets the `ShortName` shown (e.g. `102939ops2`); the Notes name keeps the AD short name. A clash without that proof shows as `ERROR:DUPLICATE_REGISTERED` instead: resolve it with Runbook 1, D10. Set `Include=N` for anyone who must not be registered. Save as **CSV UTF-8**. | You would sign this list off |
 | R4 | `DryRun=1`. Run **03 - Register Batch**, choose the reviewed file. | `BATCH-<id>_dryrun_<run>.csv`: every `Include=Y` row is `WOULD_REGISTER` |
 | R5 | `bulkreg.cmd DryRun Off` | `DryRun=0` |
 | R6 | Run **03 - Register Batch**, same file. Type the **batch ID** when asked (and the certifier password if asked). | `BATCH-<id>_results.csv`, batch `DONE`. If it stops (STOP.txt, hang, time-out): close Notes, reopen, run 03 again: it resumes |
@@ -184,6 +184,7 @@ Manual paste in Designer still works as a fallback (not needed for a first insta
 |---|---|---|
 | 02 builds nothing | Users held by an open/stopped batch, duplicates, or no Internet address | `bulkreg.cmd Batches`; finish or close old batches (Runbook 1, D1). Then 13 dry run shows the reason per user |
 | 03 stops mid-batch | `STOP.txt`, Notes hang, time-out | `bulkreg.cmd Unstop`, close and reopen Notes, run 03 on the same file: it resumes |
+| `ERROR:SHORTNAME_NOT_UNIQUE` or `SKIPPED_DUPLICATE` "short name … used by NoteID … since the batch was built" | No free short name, or the unique name was taken after 02 | Rebuild the batch (R2); check the other holders in the directory |
 | 03 stops at a wrong name | Name in the batch file differs from the directory | Correct or exclude the row (`Include=N`), save, dry run again |
 | 04 shows `REPLICAS_MISSING` after 24 h | AdminP backlog, disk or ACL on the DR server | `tell adminp process all` on that server; check Administration Requests; otherwise Runbook 1, D7 |
 | 04 shows `NOT_IN_VAULT` | Policy or vault problem | **Do not run 03 again for the user.** Check the policy and the vault; escalate to the Domino owner |

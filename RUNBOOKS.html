@@ -1116,6 +1116,11 @@ footer{color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);padd
 <td>all 4 members</td>
 <td>unchanged</td>
 </tr>
+<tr>
+<td><code>ShortNameUnique</code></td>
+<td><code>SUFFIX</code></td>
+<td>unchanged (a different person with the same short name gets <code>{short}{n}</code>; the same person stays a duplicate)</td>
+</tr>
 </tbody>
 </table></div>
 <h2 id="runbook-2">RUNBOOK 2: Daily operations</h2>
@@ -1222,7 +1227,7 @@ footer{color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);padd
 </table></div>
 <hr />
 <h3 id="r-register-new-users-one-batch">R. Register new users (one batch)</h3>
-<p><strong>R0. First time only:</strong> run R1–R11 once with a <strong>2-user pilot</strong> batch (set <code>Include=N</code> on all other rows in R3). Check both users fully before the first real batch.</p>
+<p><strong>R0. First time only:</strong> run R1–R11 once with a <strong>2-user pilot</strong> batch (set <code>Include=N</code> on all other rows in R3). Check both users fully before the first real batch. If 02 made a short name unique (<code>WARN:SHORTNAME_MADE_UNIQUE</code>), include one such user and, after the next full DirSync resync, check that the Person document still has the unique <code>ShortName</code> (README section 5).</p>
 <div class="tw"><table>
 <thead>
 <tr>
@@ -1244,7 +1249,7 @@ footer{color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);padd
 </tr>
 <tr>
 <td>R3</td>
-<td><strong>Review</strong> <code>BATCH-&lt;id&gt;.csv</code> in Excel: names (<code>NotesName</code>, <code>FullNameAfter</code>), <code>HomeServer</code>, <code>MailFile</code>, policy. Set <code>Include=N</code> for anyone who must not be registered. Save as <strong>CSV UTF-8</strong>.</td>
+<td><strong>Review</strong> <code>BATCH-&lt;id&gt;.csv</code> in Excel: names (<code>NotesName</code>, <code>FullNameAfter</code>), <code>HomeServer</code>, <code>MailFile</code>, policy. Rows with <code>WARN:SHORTNAME_MADE_UNIQUE</code> in <code>Issues</code>: the short name from AD already belongs to another registered person (different <code>objectGUID</code>), so this user gets the <code>ShortName</code> shown (e.g. <code>102939ops2</code>); the Notes name keeps the AD short name. A clash without that proof shows as <code>ERROR:DUPLICATE_REGISTERED</code> instead: resolve it with Runbook 1, D10. Set <code>Include=N</code> for anyone who must not be registered. Save as <strong>CSV UTF-8</strong>.</td>
 <td>You would sign this list off</td>
 </tr>
 <tr>
@@ -1654,6 +1659,11 @@ footer{color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);padd
 <td>03 stops mid-batch</td>
 <td><code>STOP.txt</code>, Notes hang, time-out</td>
 <td><code>bulkreg.cmd Unstop</code>, close and reopen Notes, run 03 on the same file: it resumes</td>
+</tr>
+<tr>
+<td><code>ERROR:SHORTNAME_NOT_UNIQUE</code> or <code>SKIPPED_DUPLICATE</code> "short name … used by NoteID … since the batch was built"</td>
+<td>No free short name, or the unique name was taken after 02</td>
+<td>Rebuild the batch (R2); check the other holders in the directory</td>
 </tr>
 <tr>
 <td>03 stops at a wrong name</td>

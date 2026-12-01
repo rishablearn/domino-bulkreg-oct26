@@ -149,6 +149,7 @@ After the pilot, daily work follows `RUNBOOKS.html`.
 | `MailClusterServers` | **all 4 members**, exact Domino names | Replicas are requested on every other member; names are unique cluster-wide |
 | `ServerOS`, `ServerDataDir` | `LINUX`, `/local/notesdata` | Paths are sent as `mail1/smith.nsf` |
 | `MailFileNaming` | `SHORTNAME` | `<shortname>.nsf`; a clash becomes `smith2.nsf` |
+| `ShortNameUnique`, `ShortNameUniqueFormat` | `SUFFIX`, `{short}{n}` | A short name that belongs to **another, proven different person** (registered, and both Person documents have a different `objectGUID`) becomes unique (`102939ops` → `102939ops2`; review `WARN:SHORTNAME_MADE_UNIQUE` in the batch). Without that proof (e.g. an old copy without `objectGUID`), and for the same address, GUID or name, it stays a duplicate: nobody is registered twice. Needs `DuplicateGuard=1` |
 | `MailFolderPrefix`, `MailFolderMax`, `MailFilesPerFolder` | `mail`, number of folders created, `1000` | Folder plan of step 2 |
 | `MailFileDeferred` | `1` | 03 registers fast without mail files; **08 creates them** (Runbook 2, R8–R9) |
 | `MailTemplate` | your mail template | Used by 08 and 13 |
@@ -170,6 +171,8 @@ DirSync does not delete **registered** users when their AD account is deleted (H
 **Safeguards:** dry run first and the word `DEPROVISION`; a **mass-change brake** (`DeprovStopPercent=2`: if more than 2 % of registered DirSync users look deleted at once, nothing is changed); a grace period with automatic reinstatement; a re-check of every user right before each change; caps per run; only users that BulkReg itself registered (`DeprovRequireBulkRegRecord=1`), so a Domino-native account that looks the same is never touched; the deny group must be of type Deny List only; `DeprovProtectGroup` for service accounts, administrators and legal hold; no flat or ambiguous names; no mail path shared with another Person document; a DXL snapshot before every change.
 
 **Before the first live run:** DirSync's own *"Create Admin Delete request for registered Domino users upon Active Directory delete"* must stay **No**. Mail deletion needs **legal/compliance approval**. The detection rule must be **piloted** on test accounts (the default is based on a Domino 11 community report, not on HCL documentation). Steps: `RUNBOOKS.html`, Runbook 2, W3.
+
+**Unique short names and DirSync (pilot check):** DirSync maps AD's `sAMAccountName` to the Person document's `ShortName`. HCL does not document whether a later full resync writes the AD value back over a short name that registration made unique. In the pilot, register one user whose short name was made unique, wait for the next full DirSync resync and check the Person document's `ShortName`. If DirSync reverted it, set `ShortNameUnique=OFF` and resolve such clashes in AD instead. Agent 16 still matches these users to AD by `objectGUID` or mail.
 
 After a kit update: `bulkreg.cmd IniCompare` shows missing keys, `bulkreg.cmd IniUpgrade -Yes` adds them with comments. Your values are never changed.
 
@@ -248,6 +251,7 @@ The jump database only changes when `lotusscript\jump\` changes (then repeat ste
 - **Agents 08 and 13 never create a mail file that another cluster member still holds**, and never create one while a member does not answer (`HOME_MISSING_COPY_ELSEWHERE`, `MEMBER_UNREACHABLE`). Before, a lost home copy could be replaced by an unrelated empty database.
 - **Agent 14 - Delete Users** (failed, unregistered users from a CSV you approve).
 - **Agent 15 - Deprovision AD Leavers** (registered users deleted in AD: disable, grace period, delete; section 5).
+- **Unique short names** (`ShortNameUnique=SUFFIX`): 01/02/05 give a user whose short name belongs to another, **proven** different person (different `objectGUID`) a unique one (`{short}{n}`); without proof it stays a duplicate. 03 uses the reviewed short name of the batch and re-checks the final name against registered users (also those registered earlier in the run). Mail file, constructed address and ID file follow it; ID files are also found by NoteID, so an earlier attempt under another short name is still caught.
 - **Agent 16 - ID Inventory** (read-only): finds duplicate ID files, second IDs in the vault and users without a usable ID, which 09 cannot see; what to do per user: Runbook 1, D10.
 - **Jump database `BulkReg_Update.nsf`**: updates `bulkreg.nsf` through DXL (scratch test, backup, import, compile, sign) and adds new `bulkreg.ini` keys in place (section 6). It needs the audit database and records every run there.
 - **Audit database:** successful deletions, disables and reinstatements (agents 12, 14, 15) are now always recorded as Audit documents; before, the default `LogDbAudit=CHANGES` left them in the local CSV only. 13's mail and replica changes count as changes.

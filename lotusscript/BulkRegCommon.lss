@@ -95,6 +95,9 @@ Public gLogWriteErr As Integer
 Public gLogDbLevel As Integer     ' lowest level written as an Entry document to the log database (LogDbLevel, default WARN)
 Public gRegIdx List As String         ' duplicate guard (4.3.0): keys of the REGISTERED Person documents -> NoteID
 Public gRegIdxOn As Boolean
+Public gAllShort List As String       ' (4.7.0) lower-case short name -> ";NoteID;NoteID;" of EVERY Person document
+Public gAllShortOn As Boolean
+Public gShortGuid List As String     ' (4.7.0) NoteID -> lower-case objectGUID of the users checked by BR_UniqueShort in this run
 Public gIdFileIdx List As String       ' duplicate guard (4.4.0): ID files in IDFileDir, key = lower case base name (run suffix removed) -> file name
 Public gDupVaultCache List As String   ' duplicate guard (4.4.0): vault answer per expected name (one vault call per name and run)
 Public gLogDbAudit As String      ' ALL | CHANGES | PROBLEMS: which audit rows become Audit documents in the log database
@@ -148,6 +151,7 @@ Function BR_Init(toolName As String) As Boolean
 	gRunDir = ""
 	gRunMode = ""
 	Set gAdminP = Nothing
+	Erase gAllShort: gAllShortOn = False: Erase gShortGuid   ' (4.7.0) short-name indexes are rebuilt in every run
 	Set gLogDb = Nothing
 	Set gRunDoc = Nothing
 	gRunTitle = ""
@@ -932,6 +936,155 @@ Function BR_StoreLastNameBackup(doc As NotesDocument, u As BRUser) As String
 ErrH:
 	BR_StoreLastNameBackup = "BACKUP_ERROR " & fld & ": " & Error$ & " (line " & Erl & ")"
 End Function
+
+' ---------- (4.7.0) unique short names ----------
+' ShortNameUnique=SUFFIX (default): a user whose short name already belongs to ANOTHER, PROVEN different person (a
+' registered Person document or a user of the same batch, both with an objectGUID that differs) gets the first free
+' name of ShortNameUniqueFormat ({short}{n}, from ShortNameUniqueStart = 2): 980575ops -> 980575ops2. Without that proof
+' (e.g. an old copy of the same person without objectGUID) the clash stays a duplicate. Any other value = OFF.
+Function BR_ShortUniqueOn() As Boolean
+	BR_ShortUniqueOn = (UCase$(Trim$(CfgS("ShortNameUnique", "SUFFIX"))) = "SUFFIX")
+End Function
+
+' Every ShortName value of every Person document (registered or not), read once per run
+Sub BR_AllShortLoad()
+	On Error GoTo ErrH
+	Dim db As NotesDatabase, col As NotesDocumentCollection, d As NotesDocument, v As Variant, i As Integer, k As String
+	If gAllShortOn Then Exit Sub
+	Erase gAllShort
+	Set db = BR_OpenDirectory()
+	Set col = db.Search({Form = "Person" & ShortName != ""}, Nothing, 0)
+	Set d = col.GetFirstDocument()
+	Do While Not (d Is Nothing)
+		v = d.GetItemValue("ShortName")
+		For i = 0 To UBound(v)
+			k = LCase$(Trim$(CStr(v(i))))
+			If k <> "" Then
+				If IsElement(gAllShort(k)) Then
+					If InStr(gAllShort(k), ";" & d.NoteID & ";") = 0 Then gAllShort(k) = gAllShort(k) & d.NoteID & ";"
+				Else
+					gAllShort(k) = ";" & d.NoteID & ";"
+				End If
+			End If
+		Next
+		Set d = col.GetNextDocument(d)
+	Loop
+	gAllShortOn = True
+	BR_Log LVL_INFO, "Short-name index: " & col.Count & " Person documents with a short name"
+	Exit Sub
+ErrH:
+	gAllShortOn = False
+	Error Err, "Short-name index could not be built: " & Error$
+End Sub
+
+' NoteIDs (other than selfNid) of the Person documents that use the short name nm; "" = free
+Function BR_ShortTakenBy(nm As String, selfNid As String) As String
+	Dim k As String, v As String
+	Call BR_AllShortLoad()
+	k = LCase$(Trim$(nm))
+	If k = "" Then Exit Function
+	If Not IsElement(gAllShort(k)) Then Exit Function
+	v = Replace(gAllShort(k), ";" & selfNid & ";", ";")
+	v = Trim$(Replace(v, ";", " "))
+	BR_ShortTakenBy = Replace(v, " ", ", ")
+End Function
+
+' True when a key hit of the duplicate guard is ONLY a short-name clash with another, PROVEN different person: the
+' holder is registered and both documents carry an objectGUID that differs. A constructed Internet address
+' (<short>@<domain>) counts as part of the short name, but only when the short name hits the same holder. Without that
+' proof the hit stays a duplicate (as before 4.7.0): a legacy copy of the same person has no objectGUID.
+Function BR_ShortClashOnly(u As BRUser, keyIdx As Integer, hitNid As String) As Boolean
+	Dim hg As String, sk As String
+	If keyIdx = 0 Then
+		If u.InetSource <> "CONSTRUCTED" Then Exit Function
+		sk = "s:" & BR_NormKey(u.ShortName)
+		If Not IsElement(gRegIdx(sk)) Then Exit Function
+		If gRegIdx(sk) <> hitNid Then Exit Function
+	ElseIf keyIdx <> 1 Then
+		Exit Function
+	End If
+	If Trim$(u.GUID) = "" Then Exit Function
+	If Not IsElement(gRegIdx("guidof:" & hitNid)) Then Exit Function
+	hg = gRegIdx("guidof:" & hitNid)
+	If hg = "" Then Exit Function
+	BR_ShortClashOnly = (hg <> LCase$(Trim$(u.GUID)))
+End Function
+
+' Gives u a unique short name when its short name belongs to another, proven different person: a REGISTERED Person
+' document (duplicate-guard index, objectGUIDs differ) or another user of this batch (seen: lower-case short name ->
+' NoteID, objectGUIDs differ). The first user keeps the name; a later one gets the first free name of
+' ShortNameUniqueFormat that NO Person document uses. Returns "" (unchanged) or a WARN / ERROR text for the batch row.
+Function BR_UniqueShort(u As BRUser, seen List As String) As String
+	Dim orig As String, cand As String, fmt As String, n As Integer, nFirst As Long, holders As String, sk As String, sn As String
+	If Not BR_ShortUniqueOn() Or Trim$(u.ShortName) = "" Then Exit Function
+	gShortGuid(CStr(u.NoteID)) = LCase$(Trim$(u.GUID))
+	orig = u.ShortName
+	sk = "s:" & BR_NormKey(orig)
+	If gRegIdxOn And IsElement(gRegIdx(sk)) Then
+		If gRegIdx(sk) <> CStr(u.NoteID) Then
+			If Not BR_ShortClashOnly(u, 1, gRegIdx(sk)) Then Exit Function      ' not proven: the duplicate guard decides
+			holders = gRegIdx(sk) & " (registered)"
+		End If
+	End If
+	If holders = "" And IsElement(seen(LCase$(orig))) Then
+		sn = seen(LCase$(orig))
+		If sn <> CStr(u.NoteID) Then
+			If Not IsElement(gShortGuid(sn)) Then Exit Function
+			If gShortGuid(sn) = "" Or Trim$(u.GUID) = "" Or gShortGuid(sn) = LCase$(Trim$(u.GUID)) Then Exit Function   ' not proven: in-batch duplicate check decides
+			holders = sn & " (same batch)"
+		End If
+	End If
+	If holders = "" Then Exit Function
+	fmt = Trim$(CfgS("ShortNameUniqueFormat", "{short}{n}"))
+	If InStr(fmt, "{short}") = 0 Or InStr(fmt, "{n}") = 0 Then fmt = "{short}{n}"
+	nFirst = CfgL("ShortNameUniqueStart", 2)
+	If nFirst < 0 Or nFirst > 9000 Then nFirst = 2
+	For n = CInt(nFirst) To CInt(nFirst) + 98
+		cand = Replace(Replace(fmt, "{short}", orig), "{n}", CStr(n))
+		If BR_ShortFree(u, cand, seen) Then
+			Call BR_SetShortName(u, cand)
+			u.MailFile = BR_MailFilePath(u)                 ' planned name (02 allocates the final one); 03 keeps the batch value
+			BR_UniqueShort = "WARN:SHORTNAME_MADE_UNIQUE " & orig & " -> " & cand & " (" & orig & " is used by NoteID " & holders & ", a different objectGUID); "
+			Exit Function
+		End If
+	Next
+	BR_UniqueShort = "ERROR:SHORTNAME_NOT_UNIQUE - " & orig & " is used by NoteID " & holders & " and no free name was found (" & fmt & ", " & nFirst & " to " & (nFirst + 98) & "); "
+End Function
+
+' A candidate short name is free: valid characters, no Person document uses it, nobody in this batch, and its
+' constructed Internet address (if the address is constructed) belongs to no registered user
+Function BR_ShortFree(u As BRUser, cand As String, seen List As String) As Boolean
+	Dim i As Integer, dom As String
+	If cand = "" Then Exit Function
+	For i = 1 To Len(cand)
+		If Not (Mid$(cand, i, 1) Like "[A-Za-z0-9._-]") Then Exit Function
+	Next
+	If BR_ShortTakenBy(cand, CStr(u.NoteID)) <> "" Then Exit Function
+	If IsElement(seen(LCase$(cand))) Then Exit Function
+	If gRegIdxOn And IsElement(gRegIdx("s:" & BR_NormKey(cand))) Then Exit Function
+	If u.InetSource = "CONSTRUCTED" Then
+		dom = Trim$(CfgS("InternetDomain", ""))
+		Do While Left$(dom, 1) = "@"
+			dom = Mid$(dom, 2)
+		Loop
+		If gRegIdxOn And IsElement(gRegIdx("i:" & BR_NormKey(LCase$(cand) & "@" & LCase$(dom)))) Then Exit Function
+	End If
+	BR_ShortFree = True
+End Function
+
+' Sets a new short name and everything that follows from it: a CONSTRUCTED Internet address and the ID file path
+Sub BR_SetShortName(u As BRUser, nm As String)
+	Dim dom As String
+	u.ShortName = nm
+	If u.InetSource = "CONSTRUCTED" Then
+		dom = Trim$(CfgS("InternetDomain", ""))
+		Do While Left$(dom, 1) = "@"
+			dom = Mid$(dom, 2)
+		Loop
+		If dom <> "" Then u.InternetAddress = LCase$(nm) & "@" & LCase$(dom)
+	End If
+	u.IDFile = BR_CfgDir("IDFileDir", "ids") & BR_SafeFile(u) & ".id"
+End Sub
 
 ' Keeps the Internet address of the Person document; when it is empty builds
 ' <shortname>@<InternetDomain> (ConstructInternetAddress=1, default). u.InetSource tells which.
@@ -2742,7 +2895,7 @@ Sub BR_DupIndexLoad(db As NotesDatabase)
 	Loop
 	gRegIdxOn = True
 	BR_Log LVL_INFO, "Duplicate guard: " & n & " registered Person documents indexed | checks: mail file=" & BR_IIfStr(CfgB("DuplicateCheckMailFile", True), "on", "off") & _
-	", ID file=" & BR_IIfStr(CfgB("DuplicateCheckIDFile", True), "on (" & BR_ListCount2(gIdFileIdx) & " ID files in IDFileDir)", "off") & ", vault=" & BR_DupVaultMode()
+	", ID file=" & BR_IIfStr(CfgB("DuplicateCheckIDFile", True), "on (" & BR_ListCount2(gIdFileIdx) & " index entries by name and NoteID, IDFileDir)", "off") & ", vault=" & BR_DupVaultMode()
 	Exit Sub
 ErrH:
 	gRegIdxOn = False
@@ -2761,6 +2914,10 @@ Sub BR_DupIdFileLoad()
 		b = LCase$(Left$(f, Len(f) - 3))
 		If b Like "*_########-######" Then b = Left$(b, Len(b) - 16)
 		If IsElement(gIdFileIdx(b)) Then gIdFileIdx(b) = gIdFileIdx(b) & "|" & f Else gIdFileIdx(b) = f
+		' (4.7.0) also by the NoteID in the name (<short>_<NoteID>), so an ID file is found whatever short name it carries
+		If InStr(b, "_") > 0 Then
+			If IsElement(gIdFileIdx("n:" & StrRightBack(b, "_"))) Then gIdFileIdx("n:" & StrRightBack(b, "_")) = gIdFileIdx("n:" & StrRightBack(b, "_")) & "|" & f Else gIdFileIdx("n:" & StrRightBack(b, "_")) = f
+		End If
 		f = Dir$()
 	Loop
 	Exit Sub
@@ -2802,6 +2959,7 @@ Sub BR_DupIndexAdd(doc As NotesDocument)
 	If k <> "" Then gRegIdx("i:" & k) = nid
 	k = BR_Item(doc, "objectGUID")
 	If k <> "" Then gRegIdx("g:" & LCase$(k)) = nid
+	gRegIdx("guidof:" & nid) = LCase$(k)            ' (4.7.0) proof of identity for a short-name clash ("" = none)
 	v = doc.GetItemValue("ShortName")
 	ForAll x In v
 		k = BR_NormKey(CStr(x))
@@ -2821,6 +2979,7 @@ End Sub
 ' user whose text contains "ERROR:DUPLICATE_" (SKIPPED_DUPLICATE: not a failure, nothing created or deleted).
 Function BR_DupCheck(u As BRUser) As String
 	Dim dupKeys(3) As String, what(3) As String, i As Integer, hit As String, isReg As Boolean
+	Dim ord As Variant, oi As Integer, tolNid As String
 	Dim mk As String, idBase As String, mv As String
 	If Not gRegIdxOn Then Exit Function
 	isReg = IsElement(gRegIdx("r:" & CStr(u.NoteID)))        ' a registered user is checked against OTHER documents only
@@ -2828,13 +2987,23 @@ Function BR_DupCheck(u As BRUser) As String
 	dupKeys(1) = "s:" & BR_NormKey(u.ShortName):       what(1) = "short name " & u.ShortName
 	dupKeys(2) = "g:" & LCase$(u.GUID):                what(2) = "objectGUID " & u.GUID
 	dupKeys(3) = "c:" & BR_NormKey(BR_CommonName(u)):  what(3) = "common name " & BR_CommonName(u)
-	For i = 0 To 3
+	' (4.7.0) order: Internet address, objectGUID, common name, THEN the short name. If only the short name belongs to a
+	' registered Person document, it is another person with the same short name: with ShortNameUnique=SUFFIX that is
+	' not a duplicate - 02 gives this user a unique short name (BR_UniqueShort). The same person is still caught by
+	' address, GUID or name.
+	ord = Split("0,2,3,1", ",")
+	For oi = 0 To 3
+		i = CInt(ord(oi))
 		If Len(dupKeys(i)) > 2 Then
 			If IsElement(gRegIdx(dupKeys(i))) Then
 				hit = gRegIdx(dupKeys(i))
 				If hit <> CStr(u.NoteID) Then
-					BR_DupCheck = "ERROR:DUPLICATE_REGISTERED - " & what(i) & " already belongs to the registered Person document NoteID " & hit & " (not registered again; run 09 - Reconcile, file *_duplicates.csv); "
-					Exit Function
+					If BR_ShortUniqueOn() And BR_ShortClashOnly(u, i, hit) Then
+						tolNid = hit        ' another person (different objectGUID) has the short name: 01/02 make it unique
+					Else
+						BR_DupCheck = "ERROR:DUPLICATE_REGISTERED - " & what(i) & " already belongs to the registered Person document NoteID " & hit & " (not registered again; run 09 - Reconcile, file *_duplicates.csv); "
+						Exit Function
+					End If
 				End If
 			End If
 		End If
@@ -2849,6 +3018,7 @@ Function BR_DupCheck(u As BRUser) As String
 				mk = "m:" & LCase$(BR_SrvAbbr(u.HomeServer) & "!!" & mv)
 				If IsElement(gRegIdx(mk)) Then
 					hit = gRegIdx(mk)
+					If i = 0 And hit = tolNid And tolNid <> "" And Not isReg Then hit = CStr(u.NoteID)   ' planned name only: re-allocated after the unique short name
 					If hit <> CStr(u.NoteID) Then
 						BR_DupCheck = "ERROR:DUPLICATE_MAILFILE - mail file " & mv & " on " & BR_SrvAbbr(u.HomeServer) & " is already the mail file of the registered Person document NoteID " & hit & " (a second user would share or overwrite it; run 09 - Reconcile, file *_duplicates.csv); "
 						Exit Function
@@ -2865,6 +3035,11 @@ Function BR_DupCheck(u As BRUser) As String
 		idBase = LCase$(BR_SafeFile(u))
 		If IsElement(gIdFileIdx(idBase)) Then
 			BR_DupCheck = "ERROR:DUPLICATE_IDFILE - an ID file for this user already exists in IDFileDir (" & gIdFileIdx(idBase) & "): registering again would create a second ID. Find out whether that ID was registered / is in the vault; move or archive the old file only after that; "
+			Exit Function
+		End If
+		' (4.7.0) an ID file named with this user's NoteID but another short name (e.g. from a run with a unique short name)
+		If IsElement(gIdFileIdx("n:" & LCase$(CStr(u.NoteID)))) Then
+			BR_DupCheck = "ERROR:DUPLICATE_IDFILE - an ID file named with this user's NoteID " & u.NoteID & " already exists in IDFileDir (" & gIdFileIdx("n:" & LCase$(CStr(u.NoteID))) & "): check it (agent 16) before registering again; "
 			Exit Function
 		End If
 	End If
