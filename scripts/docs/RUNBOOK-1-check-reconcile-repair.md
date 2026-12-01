@@ -164,10 +164,16 @@ Only with written business-owner approval and a fresh `names.nsf` backup. (Regis
 ---
 
 ### D10. Duplicate or broken Notes IDs (agent 16)
-09 cannot see these: it groups ID files by NoteID (which differs between replicas and after DirSync recreates a Person document) and cannot count IDs in the vault. Agent 16 can. **Never recreate a user before step 2 has put him in the right category.**
+09 cannot see these: it groups ID files by NoteID (which differs between replicas and after DirSync recreates a Person document) and cannot count IDs in the vault. Agent 16 can. **Never recreate a user before step 3 has put them in the right category.**
 
-1. **Inventory (read-only).** If ID files exist in other folders (for example the `ids` folder copied from a second machine), list them in `IdInvExtraDirs`. `VaultServer` must be set. Run **BulkReg 3. Check and repair > 16 - ID Inventory**. Output: `IDINV_<run>.csv` and `_summary.txt` in `C:\BulkReg\reconcile\`. Filter on `Category` (F8).
-2. **Decide per user, least destructive first.** The right ID is the one named like the Person document (`RegisteredName`); every other ID is a leftover.
+1. **AD export (read-only).** On a machine with the AD PowerShell module, export the users with **the same filter as your Directory Assistance / DirSync rule** (here `*ops` on `sAMAccountName`; change the attribute if your rule uses another one):
+   ```
+   Import-Module ActiveDirectory
+   Get-ADUser -LDAPFilter "(&(objectCategory=person)(objectClass=user)(sAMAccountName=*ops))" -Properties mail | Select-Object sAMAccountName, mail, Enabled, ObjectGUID, DistinguishedName | Export-Csv C:\BulkReg\reconcile\AD_ops_users.csv -NoTypeInformation -Encoding UTF8
+   ```
+   Put the path in `IdInvADList`, or give it when agent 16 asks. The file holds names and addresses: keep it in `C:\BulkReg\reconcile` and delete it when done.
+2. **Inventory (read-only).** If ID files exist in other folders (for example the `ids` folder copied from a second machine), list them in `IdInvExtraDirs`. `VaultServer` must be set. Run **BulkReg 3. Check and repair > 16 - ID Inventory**. Output: `IDINV_<run>.csv` and `_summary.txt` in `C:\BulkReg\reconcile\`. Filter on `Category` (F8).
+3. **Decide per user, least destructive first, AD first:** a user who is `NOT_IN_AD` or `AD_DISABLED` is never repaired. The right ID is the one named like the Person document (`RegisteredName`); every other ID is a leftover.
 
    | Category | Do | Recreate? |
    |---|---|---|
@@ -178,14 +184,15 @@ Only with written business-owner approval and a fresh `names.nsf` backup. (Regis
    | `UNREGISTERED_WITH_ID` | Archive the ID file(s), the vault administrator removes the vault ID; then 02/03 register normally (D8) | New registration |
    | `MULTIPLE_PERSON_DOCS` | One person twice: 09 `_duplicates.csv` and D4 (agent 12). Two people with one short name: fix the short name in AD first | Not yet |
    | `ORPHAN_ID_FILE` | Check the registration log; archive after review, never hand it out | No |
-   | `REGISTERED_NO_ID` | Step 3 | **Yes** |
+   | `REGISTERED_NO_ID` | Step 4 | **Yes** |
+   | `NOT_IN_AD`, `AD_DISABLED` | Confirm with the AD owner. A leaver is handled by agent 15 (registered) or 14 (unregistered); nothing is repaired | **Never** |
 
-3. **Recreate (only `REGISTERED_NO_ID`, written approval, `names.nsf` and mail backup):**
+4. **Recreate (only `REGISTERED_NO_ID`, written approval, `names.nsf` and mail backup):**
    1. Search other machines and backups for the ID file first. Note the user's `MailServer` and `MailFile`.
    2. Domino Administrator: delete the user through AdminP, **keep the mail file**, and handle the vault ID as your vault owner decides (mark inactive). Agent 14 cannot do this: it deletes only unregistered users.
    3. Wait for AdminP, then for DirSync to recreate the Person document (unregistered, with `objectGUID`).
    4. Runbook 2 R2–R11: in the batch file set this user's `MailFile` to the **old** path, so he gets his existing mail back (not `smith2.nsf`). Register (03), create/verify (08, 04).
-4. Run 16 again: every handled user is `OK`.
+5. Run 16 again: every handled user is `OK`.
 
 **Suspected incident:** an ID in the vault or on disk that no administrator or batch created: stop (`bulkreg.cmd Stop`) and call the Domino / security owner before deleting anything.
 
@@ -335,6 +342,11 @@ Snapshots of removed documents: `<PasswordDir>\DEDUP_<run>\`. This folder can ho
 | `ORPHAN_ID_FILE` | MEDIUM | An ID file whose short name matches no Person document |
 | `VAULT_NOT_CHECKED` | INFO | The vault could not be asked (`VaultServer` empty, `IdInvCheckVault=0`, or a flat registered name) |
 | `UNREGISTERED` | INFO | Not registered, no ID anywhere: normal for users still to be registered |
+| `NOT_IN_AD` | HIGH / INFO | Not in the AD export (left AD, or outside the filter): never repair, register or recreate. `IdCategory` shows what the ID check found |
+| `AD_DISABLED` | HIGH | The AD account is disabled: clarify with the AD owner before any repair |
+| `AD_NOT_IN_DOMINO` | INFO | In the AD export but no Person document: DirSync has not synced the user (yet), or its filter differs from the export |
+
+With an AD export, every Person document is matched by `objectGUID`, else `sAMAccountName` = short name, else mail = Internet address (column `ADMatchedBy`). If AD and DirSync write `objectGUID` differently, the match falls back to the short name and the mail address.
 
 ID files are grouped by the short name in their name (`<shortname>_<NoteID>.id`, run suffix removed; `FirstName_LastName` for a user without a short name). A folder listed twice is read once. A file without a NoteID suffix whose name ends in a hexadecimal-looking part (e.g. `sgt_abc.id`) can be grouped under the shorter name: check `ORPHAN_ID_FILE` rows by hand.
 

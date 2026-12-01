@@ -440,10 +440,14 @@ footer{color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);padd
 - <strong>Orphan files</strong> (<code>3_orphans.csv</code>): under 1 MB → delete through AdminP after approval. With data → find the owner first (title, ACL, last modified). An orphan listed on several members (<code>AlsoOn</code>) is one replica set: handle it once.</p>
 <hr />
 <h4 id="d10-duplicate-or-broken-notes-ids-agent-16">D10. Duplicate or broken Notes IDs (agent 16)</h4>
-<p>09 cannot see these: it groups ID files by NoteID (which differs between replicas and after DirSync recreates a Person document) and cannot count IDs in the vault. Agent 16 can. <strong>Never recreate a user before step 2 has put him in the right category.</strong></p>
+<p>09 cannot see these: it groups ID files by NoteID (which differs between replicas and after DirSync recreates a Person document) and cannot count IDs in the vault. Agent 16 can. <strong>Never recreate a user before step 3 has put them in the right category.</strong></p>
 <ol>
+<li><strong>AD export (read-only).</strong> On a machine with the AD PowerShell module, export the users with <strong>the same filter as your Directory Assistance / DirSync rule</strong> (here <code>*ops</code> on <code>sAMAccountName</code>; change the attribute if your rule uses another one):
+   <code>Import-Module ActiveDirectory
+   Get-ADUser -LDAPFilter "(&amp;(objectCategory=person)(objectClass=user)(sAMAccountName=*ops))" -Properties mail | Select-Object sAMAccountName, mail, Enabled, ObjectGUID, DistinguishedName | Export-Csv C:\BulkReg\reconcile\AD_ops_users.csv -NoTypeInformation -Encoding UTF8</code>
+   Put the path in <code>IdInvADList</code>, or give it when agent 16 asks. The file holds names and addresses: keep it in <code>C:\BulkReg\reconcile</code> and delete it when done.</li>
 <li><strong>Inventory (read-only).</strong> If ID files exist in other folders (for example the <code>ids</code> folder copied from a second machine), list them in <code>IdInvExtraDirs</code>. <code>VaultServer</code> must be set. Run <strong>BulkReg 3. Check and repair &gt; 16 - ID Inventory</strong>. Output: <code>IDINV_&lt;run&gt;.csv</code> and <code>_summary.txt</code> in <code>C:\BulkReg\reconcile\</code>. Filter on <code>Category</code> (F8).</li>
-<li><strong>Decide per user, least destructive first.</strong> The right ID is the one named like the Person document (<code>RegisteredName</code>); every other ID is a leftover.</li>
+<li><strong>Decide per user, least destructive first, AD first:</strong> a user who is <code>NOT_IN_AD</code> or <code>AD_DISABLED</code> is never repaired. The right ID is the one named like the Person document (<code>RegisteredName</code>); every other ID is a leftover.</li>
 </ol>
 <div class="tw"><table>
 <thead>
@@ -491,12 +495,17 @@ footer{color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);padd
 </tr>
 <tr>
 <td><code>REGISTERED_NO_ID</code></td>
-<td>Step 3</td>
+<td>Step 4</td>
 <td><strong>Yes</strong></td>
+</tr>
+<tr>
+<td><code>NOT_IN_AD</code>, <code>AD_DISABLED</code></td>
+<td>Confirm with the AD owner. A leaver is handled by agent 15 (registered) or 14 (unregistered); nothing is repaired</td>
+<td><strong>Never</strong></td>
 </tr>
 </tbody>
 </table></div>
-<ol start="3">
+<ol start="4">
 <li><strong>Recreate (only <code>REGISTERED_NO_ID</code>, written approval, <code>names.nsf</code> and mail backup):</strong></li>
 <li>Search other machines and backups for the ID file first. Note the user's <code>MailServer</code> and <code>MailFile</code>.</li>
 <li>Domino Administrator: delete the user through AdminP, <strong>keep the mail file</strong>, and handle the vault ID as your vault owner decides (mark inactive). Agent 14 cannot do this: it deletes only unregistered users.</li>
@@ -1043,8 +1052,24 @@ footer{color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);padd
 <td>INFO</td>
 <td>Not registered, no ID anywhere: normal for users still to be registered</td>
 </tr>
+<tr>
+<td><code>NOT_IN_AD</code></td>
+<td>HIGH / INFO</td>
+<td>Not in the AD export (left AD, or outside the filter): never repair, register or recreate. <code>IdCategory</code> shows what the ID check found</td>
+</tr>
+<tr>
+<td><code>AD_DISABLED</code></td>
+<td>HIGH</td>
+<td>The AD account is disabled: clarify with the AD owner before any repair</td>
+</tr>
+<tr>
+<td><code>AD_NOT_IN_DOMINO</code></td>
+<td>INFO</td>
+<td>In the AD export but no Person document: DirSync has not synced the user (yet), or its filter differs from the export</td>
+</tr>
 </tbody>
 </table></div>
+<p>With an AD export, every Person document is matched by <code>objectGUID</code>, else <code>sAMAccountName</code> = short name, else mail = Internet address (column <code>ADMatchedBy</code>). If AD and DirSync write <code>objectGUID</code> differently, the match falls back to the short name and the mail address.</p>
 <p>ID files are grouped by the short name in their name (<code>&lt;shortname&gt;_&lt;NoteID&gt;.id</code>, run suffix removed; <code>FirstName_LastName</code> for a user without a short name). A folder listed twice is read once. A file without a NoteID suffix whose name ends in a hexadecimal-looking part (e.g. <code>sgt_abc.id</code>) can be grouped under the shorter name: check <code>ORPHAN_ID_FILE</code> rows by hand.</p>
 <h4 id="f6-settings-used-in-this-runbook-bulkregini">F6. Settings used in this runbook (<code>bulkreg.ini</code>)</h4>
 <div class="tw"><table>

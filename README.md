@@ -67,7 +67,7 @@ archive/          older documents and retired scripts
 | BulkReg 3. Check and repair | 11 - Batch Manager | State of every batch; `RECOVER` / `RESUME` / `REMAINDER` / `CLOSE <id>` | Batch files only |
 | BulkReg 3. Check and repair | 12 - Remove Duplicates | Removes unregistered full duplicates from `_duplicates.csv`; type `REMOVE` | **Yes** |
 | BulkReg 3. Check and repair | 13 - Recover Users | Checks every user and repairs: mail files, cut-off files, stale batches, replicas; type `RECOVER` | **Yes** |
-| BulkReg 3. Check and repair | 16 - ID Inventory | **Read-only** report of duplicate and problem Notes IDs: ID files grouped by person (any NoteID), all Person documents, every name of a person asked in the vault; `IDINV_<run>.csv` with a category per user (Runbook 1, D10) | No |
+| BulkReg 3. Check and repair | 16 - ID Inventory | **Read-only** report of duplicate and problem Notes IDs: ID files grouped by person (any NoteID), all Person documents, every name of a person asked in the vault, optional comparison with an AD export (in AD, disabled, missing); `IDINV_<run>.csv` with a category per user (Runbook 1, D10) | No |
 | BulkReg 4. Remove users | 14 - Delete Users | Deletes failed, unregistered users you list; type `DELETEUSERS` | **Yes** |
 | BulkReg 4. Remove users | 15 - Deprovision AD Leavers | Registered users deleted in AD: disable (deny group), delete after a grace period, reinstate if back; type `DEPROVISION` | **Yes** |
 | BulkReg 5. Maintenance | 05 - Export to Registration Text File | Optional export; not part of the normal sequence | No |

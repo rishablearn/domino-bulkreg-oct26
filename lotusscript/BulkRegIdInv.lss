@@ -32,9 +32,18 @@
 '     VAULT_NOT_CHECKED    INFO   the vault could not be asked (see Detail)
 '     UNREGISTERED         INFO   not registered, no ID anywhere (normal for users still to be registered)
 '
+' AD COMPARISON (optional): give a CSV exported from Active Directory with the SAME filter as your Directory Assistance /
+'   DirSync rule (columns sAMAccountName, mail, Enabled, ObjectGUID; RUNBOOKS.html Runbook 1 D10 has the command). Each
+'   Person document is matched by objectGUID, else sAMAccountName = short name, else mail = Internet address:
+'     NOT_IN_AD   HIGH  the user is not in the export (left AD, or outside the filter): never repair, register or recreate
+'     AD_DISABLED HIGH  the AD account is disabled: clarify with the AD owner first
+'     AD_NOT_IN_DOMINO INFO in AD (export) but no Person document: DirSync has not synced the user (yet)
+'   The ID category the user would otherwise have is kept in the column IdCategory.
+'
 ' Config (bulkreg.ini, optional):
 '   IdInvExtraDirs=     more folders with ID files, separated by ; (e.g. the ids folder copied from a second machine)
 '   IdInvCheckVault=1   0 = do not ask the vault (faster; categories that need the vault are then not reported)
+'   IdInvADList=        path of the AD export CSV; empty = the agent asks (leave the question empty to skip AD)
 '   VaultServer=        (existing key) the vault server that is asked
 '=====================================================================
 '#####################################################################
@@ -60,6 +69,13 @@ Dim gNIdF As Long
 Dim gIdByKey List As String     ' person key -> "i|j|..." indexes into gIdF
 Dim gIvSrv As String            ' vault server asked ("" = vault not asked)
 Dim gIvCache List As String     ' lower-case name -> IN_VAULT / NOT_IN_VAULT / CHECK_ERROR(...)
+Dim gAdBySam List As Long       ' AD export: person key of sAMAccountName -> row index
+Dim gAdByGuid List As Long      ' AD export: normalised objectGUID -> row index
+Dim gAdByMail List As Long      ' AD export: lower-case mail -> row index
+Dim gAdSam() As String, gAdMail() As String, gAdEnabled() As String, gAdDN() As String
+Dim gAdUsed() As Boolean        ' AD row matched by a Person document
+Dim gNAd As Long
+Dim gAdFile As String           ' "" = no AD comparison
 
 '#####################################################################
 ' --- part 3: Subs and Functions ---
@@ -74,6 +90,8 @@ Sub BRI_Cleanup()
 	On Error Resume Next
 	Erase gIdF: gNIdF = 0
 	Erase gIdByKey: Erase gIvCache
+	Erase gAdBySam: Erase gAdByGuid: Erase gAdByMail: Erase gAdSam: Erase gAdMail: Erase gAdEnabled: Erase gAdDN: Erase gAdUsed
+	gNAd = 0: gAdFile = ""
 	gIvSrv = ""
 End Sub
 
@@ -81,13 +99,15 @@ Sub BRI_Main()
 	On Error GoTo ErrH
 	Dim db As NotesDatabase, col As NotesDocumentCollection, d As NotesDocument
 	Dim pNid() As String, pUnid() As String, pName() As String, pAll() As String, pShort() As String, pKey() As String
-	Dim pInet() As String, pMS() As String, pMF() As String, pReg() As Boolean, pGuid() As Boolean
+	Dim pInet() As String, pMS() As String, pMF() As String, pReg() As Boolean, pGuid() As Boolean, pGuidV() As String
 	Dim nP As Long, cap As Long, pByKey List As String, i As Long, j As Integer, k As String, em As String
 	Dim outDir As String, csv As String, fh As Integer, cnt List As Long, sumTxt As String, msg As String
 	Dim dirs As Variant, x As Variant, nDirs As Integer, checkVault As Boolean, vNote As String
 	Dim cat As String, sev As String, rec As String, det As String, row As String, members As Variant, nFiles As Integer
 	Dim fileList As String, matchN As Integer, vs As String, other As String, nm As String, fIdx As Variant
 	Dim dirList As String, seenDir List As Boolean
+	Dim ws As NotesUIWorkspace, ans As Variant, adIdx As Long, adCol As String, adMatch As String, adEn As String, idCat As String
+	Dim nAdUsers As Long, adOnly As Long
 
 	If Not BR_Init("IdInventory") Then Exit Sub
 
@@ -113,12 +133,12 @@ Sub BRI_Main()
 	Set db = BR_OpenDirectory()
 	Set col = db.Search({Form = "Person"}, Nothing, 0)
 	cap = col.Count + 1
-	ReDim pNid(cap), pUnid(cap), pName(cap), pAll(cap), pShort(cap), pKey(cap), pInet(cap), pMS(cap), pMF(cap), pReg(cap), pGuid(cap)
+	ReDim pNid(cap), pUnid(cap), pName(cap), pAll(cap), pShort(cap), pKey(cap), pInet(cap), pMS(cap), pMF(cap), pReg(cap), pGuid(cap), pGuidV(cap)
 	Set d = col.GetFirstDocument()
 	Do While Not (d Is Nothing)
 		If nP > UBound(pNid) Then
 			cap = cap * 2
-			ReDim Preserve pNid(cap), pUnid(cap), pName(cap), pAll(cap), pShort(cap), pKey(cap), pInet(cap), pMS(cap), pMF(cap), pReg(cap), pGuid(cap)
+			ReDim Preserve pNid(cap), pUnid(cap), pName(cap), pAll(cap), pShort(cap), pKey(cap), pInet(cap), pMS(cap), pMF(cap), pReg(cap), pGuid(cap), pGuidV(cap)
 		End If
 		pNid(nP) = d.NoteID
 		pUnid(nP) = d.UniversalID
@@ -133,6 +153,7 @@ Sub BRI_Main()
 		pMF(nP) = BR_Item(d, "MailFile")
 		pReg(nP) = BR_IsRegistered(d)
 		pGuid(nP) = d.HasItem("objectGUID")
+		pGuidV(nP) = BRI_NormGuid(BR_Item(d, "objectGUID"))
 		If IsElement(pByKey(pKey(nP))) Then pByKey(pKey(nP)) = pByKey(pKey(nP)) & "|" & nP Else pByKey(pKey(nP)) = CStr(nP)
 		nP = nP + 1
 		If nP Mod 1000 = 0 Then Print "BulkReg ID Inventory: " & nP & " Person documents read"
@@ -151,6 +172,20 @@ Sub BRI_Main()
 	End If
 	If vNote <> "" Then BR_Log LVL_WARN, "ID Inventory: " & vNote
 
+	' ---------- 3b. optional AD export ----------
+	gAdFile = Trim$(CfgS("IdInvADList", ""))
+	If gAdFile = "" Then
+		Set ws = New NotesUIWorkspace
+		ans = ws.Prompt(PROMPT_OKCANCELEDIT, "BulkReg - ID Inventory", "OPTIONAL: path of the CSV exported from Active Directory with the same filter as Directory Assistance " & _
+		"(columns sAMAccountName, mail, Enabled, ObjectGUID - see RUNBOOKS.html Runbook 1 D10)." & Chr$(10) & "Leave EMPTY to skip the AD comparison.", "")
+		If Not IsEmpty(ans) Then gAdFile = Trim$(CStr(ans))
+	End If
+	If gAdFile <> "" Then
+		gAdFile = BR_LocalPath(gAdFile)
+		nAdUsers = BRI_LoadAD(gAdFile)
+		BR_Log LVL_INFO, "ID Inventory: " & nAdUsers & " AD user(s) read from " & gAdFile
+	End If
+
 	' ---------- 4. one row per Person document ----------
 	outDir = BR_CfgDir("ReconcileDir", "reconcile")
 	On Error Resume Next
@@ -159,7 +194,7 @@ Sub BRI_Main()
 	On Error GoTo ErrH
 	If Not BR_DirWritable(outDir) Then outDir = gRunDir
 	csv = outDir & "IDINV_" & gRunID & ".csv"
-	fh = BR_CsvOpen(csv, "Category,Severity,ShortName,NoteID,UNID,RegisteredName,Registered,DirSync,VaultStatus,OtherNamesInVault,IdFiles,IdFileOfThisNoteID,PersonDocsWithShortName,InternetAddress,MailServer,MailFile,Detail,Recommendation")
+	fh = BR_CsvOpen(csv, "Category,Severity,ShortName,NoteID,UNID,RegisteredName,Registered,DirSync,VaultStatus,OtherNamesInVault,IdFiles,IdFileOfThisNoteID,PersonDocsWithShortName,InternetAddress,MailServer,MailFile,Detail,Recommendation,InAD,ADMatchedBy,ADEnabled,IdCategory")
 
 	For i = 0 To nP - 1
 		members = Split(pByKey(pKey(i)), "|")
@@ -229,11 +264,35 @@ Sub BRI_Main()
 				rec = "Normal for a user still to be registered (02/03)"
 			End If
 		End If
+		' AD: does this user still exist (and is he enabled) in the AD export?
+		idCat = cat: adMatch = "": adEn = "": adCol = "-"
+		If gNAd > 0 Then
+			adIdx = BRI_ADFind(pGuidV(i), pKey(i), pInet(i), adMatch)
+			If adIdx < 0 Then
+				adCol = "N"
+				If cat <> "UNREGISTERED" Or nFiles > 0 Then
+					cat = "NOT_IN_AD": sev = "HIGH"
+					det = "not in the AD export " & gAdFile & " (ID check: " & idCat & BR_IIfStr(det <> "", " - " & det, "") & ")"
+					rec = "Do NOT repair, register or recreate. Confirm with the AD owner: left AD (registered: agent 15 / Runbook 2 W3; unregistered: agent 14) or outside the Directory Assistance filter"
+				Else
+					cat = "NOT_IN_AD": sev = "INFO"
+					det = "not registered and not in the AD export: will not be registered"
+					rec = "Nothing to register. Confirm with the AD owner; an unregistered leftover can be removed with agent 14 after approval"
+				End If
+			Else
+				adCol = "Y": adEn = gAdEnabled(adIdx): gAdUsed(adIdx) = True
+				If LCase$(adEn) = "false" Then
+					cat = "AD_DISABLED": sev = "HIGH"
+					det = "the AD account " & gAdSam(adIdx) & " is DISABLED (ID check: " & idCat & BR_IIfStr(det <> "", " - " & det, "") & ")"
+					rec = "Do not repair or recreate until the AD owner confirms the account stays; a leaver is handled by agent 15 (registered) or 14 (unregistered)"
+				End If
+			End If
+		End If
 		If IsElement(cnt(cat)) Then cnt(cat) = cnt(cat) + 1 Else cnt(cat) = 1
 		row = Q(cat) & "," & Q(sev) & "," & Q(pShort(i)) & "," & Q(pNid(i)) & "," & Q(pUnid(i)) & "," & Q(pName(i)) & "," & _
 		Q(BR_IIfStr(pReg(i), "Y", "N")) & "," & Q(BR_IIfStr(pGuid(i), "Y", "N")) & "," & Q(vs) & "," & Q(other) & "," & Q(fileList) & "," & _
 		Q(BR_IIfStr(nFiles = 0, "-", BR_IIfStr(matchN > 0, "Y", "N"))) & "," & Q(CStr(UBound(members) + 1)) & "," & Q(pInet(i)) & "," & _
-		Q(pMS(i)) & "," & Q(pMF(i)) & "," & Q(det) & "," & Q(rec)
+		Q(pMS(i)) & "," & Q(pMF(i)) & "," & Q(det) & "," & Q(rec) & "," & Q(adCol) & "," & Q(adMatch) & "," & Q(adEn) & "," & Q(idCat)
 		Print #fh, row
 		If (i + 1) Mod 500 = 0 Then Print "BulkReg ID Inventory: " & (i + 1) & " of " & nP & " users checked"
 	Next
@@ -250,15 +309,29 @@ Sub BRI_Main()
 			If IsElement(cnt(cat)) Then cnt(cat) = cnt(cat) + 1 Else cnt(cat) = 1
 			Print #fh, Q(cat) & "," & Q("MEDIUM") & "," & Q(ListTag(fl)) & ",,,,,,,," & Q(fileList) & ",,0,,,," & _
 			Q("no Person document has this short name") & "," & _
-			Q("Check the registration log for this name (renamed or deleted user?). Archive the file in a restricted folder after review; never hand it out")
+			Q("Check the registration log for this name (renamed or deleted user?). Archive the file in a restricted folder after review; never hand it out") & "," & _
+			Q(BR_IIfStr(gNAd > 0, BR_IIfStr(BRI_ADFind("", ListTag(fl), "", adMatch) >= 0, "Y", "N"), "-")) & ",,," & Q("ORPHAN_ID_FILE")
 		End If
 	End ForAll
+
+	' ---------- 6. AD users that have no Person document ----------
+	For adIdx = 0 To gNAd - 1
+		If Not gAdUsed(adIdx) Then
+			adOnly = adOnly + 1
+			Print #fh, Q("AD_NOT_IN_DOMINO") & "," & Q("INFO") & "," & Q(gAdSam(adIdx)) & ",,,,,,,,,,0," & Q(gAdMail(adIdx)) & ",,," & _
+			Q("in the AD export (" & gAdDN(adIdx) & ") but no Person document matches by objectGUID, short name or mail") & "," & _
+			Q("DirSync has not synced this user (yet), or the Directory Assistance filter differs from the export filter. Check DirSync; nothing to do in BulkReg until the Person document exists") & "," & _
+			Q("Y") & ",," & Q(gAdEnabled(adIdx)) & ","
+		End If
+	Next
+	If adOnly > 0 Then cnt("AD_NOT_IN_DOMINO") = adOnly
 	Close #fh
 
 	' ---------- summary ----------
 	sumTxt = "BulkReg " & BR_VERSION & " ID inventory " & gRunID & Chr$(13) & Chr$(10) & _
 	"Person documents: " & nP & " | ID files: " & gNIdF & " in " & dirList & Chr$(13) & Chr$(10) & _
-	"Vault: " & BR_IIfStr(gIvSrv <> "", gIvSrv, vNote) & Chr$(13) & Chr$(10) & Chr$(13) & Chr$(10)
+	"Vault: " & BR_IIfStr(gIvSrv <> "", gIvSrv, vNote) & Chr$(13) & Chr$(10) & _
+	"AD export: " & BR_IIfStr(gNAd > 0, gNAd & " user(s) from " & gAdFile, "not used") & Chr$(13) & Chr$(10) & Chr$(13) & Chr$(10)
 	ForAll c In cnt
 		sumTxt = sumTxt & ListTag(c) & ": " & c & Chr$(13) & Chr$(10)
 	End ForAll
@@ -278,6 +351,96 @@ ErrH:
 	BR_Msg "ID Inventory aborted (nothing was changed): " & em & Chr$(10) & "See " & gDebugFile, 16
 	Exit Sub
 End Sub
+
+' Reads the AD export (sAMAccountName or ShortName, mail, Enabled, ObjectGUID; a #TYPE line is skipped). Returns rows.
+Function BRI_LoadAD(path As String) As Long
+	Dim fh As Integer, txt As String, isFirst As Boolean, cols List As Integer, delim As String, parts As Variant
+	Dim sam As String, ml As String, g As String, cap As Long, samCol As String
+	If Not BRI_FileExists(path) Then Error 16101, "AD export not found: " & path
+	cap = 1000
+	ReDim gAdSam(cap), gAdMail(cap), gAdEnabled(cap), gAdDN(cap), gAdUsed(cap)
+	fh = FreeFile()
+	Open path For Input As #fh Charset = "UTF-8"
+	isFirst = True
+	Do Until EOF(fh)
+		Line Input #fh, txt
+		txt = Replace(txt, Uchr$(&HFEFF), "")
+		If Left$(Trim$(txt), 1) = "#" Or Trim$(txt) = "" Then
+			' #TYPE line of Export-Csv without -NoTypeInformation, or a blank line
+		ElseIf isFirst Then
+			Call BR_CsvHeader(txt, delim, cols)
+			isFirst = False
+			If IsElement(cols("samaccountname")) Then
+				samCol = "sAMAccountName"
+			ElseIf IsElement(cols("shortname")) Then
+				samCol = "ShortName"
+			Else
+				Close #fh
+				Error 16102, "The AD export needs a column sAMAccountName (or ShortName): " & path
+			End If
+		Else
+			parts = BR_CsvSplit(txt, delim)
+			sam = BR_CsvGet(parts, cols, samCol)
+			If sam <> "" Then
+				If gNAd > UBound(gAdSam) Then
+					cap = cap * 2
+					ReDim Preserve gAdSam(cap), gAdMail(cap), gAdEnabled(cap), gAdDN(cap), gAdUsed(cap)
+				End If
+				ml = LCase$(BR_CsvGet(parts, cols, "mail"))
+				g = BRI_NormGuid(BR_CsvGet(parts, cols, "ObjectGUID"))
+				gAdSam(gNAd) = sam
+				gAdMail(gNAd) = ml
+				gAdEnabled(gNAd) = BR_CsvGet(parts, cols, "Enabled")
+				gAdDN(gNAd) = BR_CsvGet(parts, cols, "DistinguishedName")
+				gAdUsed(gNAd) = False
+				If BRI_Key(sam) <> "" Then gAdBySam(BRI_Key(sam)) = gNAd
+				If g <> "" Then gAdByGuid(g) = gNAd
+				If ml <> "" Then gAdByMail(ml) = gNAd
+				gNAd = gNAd + 1
+			End If
+		End If
+	Loop
+	Close #fh
+	BRI_LoadAD = gNAd
+End Function
+
+' Row of the AD export for a person: by objectGUID, else short name, else mail. -1 = not in the export.
+Function BRI_ADFind(guidV As String, pk As String, inet As String, how As String) As Long
+	how = ""
+	BRI_ADFind = -1
+	If guidV <> "" Then
+		If IsElement(gAdByGuid(guidV)) Then
+			BRI_ADFind = gAdByGuid(guidV): how = "objectGUID": Exit Function
+		End If
+	End If
+	If pk <> "" And Left$(pk, 1) <> "#" Then
+		If IsElement(gAdBySam(pk)) Then
+			BRI_ADFind = gAdBySam(pk): how = "sAMAccountName": Exit Function
+		End If
+	End If
+	If Trim$(inet) <> "" Then
+		If IsElement(gAdByMail(LCase$(Trim$(inet)))) Then
+			BRI_ADFind = gAdByMail(LCase$(Trim$(inet))): how = "mail": Exit Function
+		End If
+	End If
+End Function
+
+' objectGUID for comparing: lower case, without braces and blanks (AD and DirSync may write it differently: if the
+' formats differ, matching falls back to the short name and the mail address)
+Function BRI_NormGuid(g As String) As String
+	BRI_NormGuid = LCase$(Replace(Replace(Replace(Trim$(g), "{", ""), "}", ""), " ", ""))
+End Function
+
+' True when the file exists (Dir$ raises err 76 when a folder of the path is missing)
+Function BRI_FileExists(p As String) As Boolean
+	On Error GoTo ErrH
+	If Trim$(p) = "" Then Exit Function
+	BRI_FileExists = (Dir$(p, 0) <> "")
+	Exit Function
+ErrH:
+	BRI_FileExists = False
+	Exit Function
+End Function
 
 ' Lists one folder's *.id files into gIdF (names first: no other Dir$ may run inside the Dir$ loop)
 Sub BRI_LoadFolder(folder As String)
