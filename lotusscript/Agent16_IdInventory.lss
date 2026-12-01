@@ -1,0 +1,30 @@
+'=====================================================================
+' Agent name : BulkReg 3. Check and repair\16 - ID Inventory
+' Version    : 4.7.0  (BulkReg release; libraries BulkRegCommon + BulkRegAgents + BulkRegIdInv 4.7.0)
+' Code       : ALL logic is in the script library BulkRegIdInv (BR_RunIdInventory).
+'              This agent only calls it, so it never changes between releases.
+'
+' HOW TO INSTALL: the jump database installs it (README section 6). By hand: create the library BulkRegIdInv first,
+'              then this agent: Shared, LotusScript, On event > Action menu selection, Target: None.
+'              (the backslash puts the agent in an Actions-menu submenu: one submenu per category, max 5 agents each,
+'              so every agent stays visible; do NOT use '|')
+'
+' What it does (details: BulkRegIdInv.lss header and RUNBOOKS.html, Runbook 1 D10 and F8):
+'
+' READ-ONLY report of duplicate and problem Notes IDs: ID files grouped by person whatever NoteID their names carry,
+' ALL Person documents (not only DirSync ones), and the ID Vault asked for every name of a person. One CSV puts each
+' user into a category (OK, EXTRA_ID_FILE, SECOND_VAULT_ID, REGISTERED_ID_NOT_IN_VAULT, REGISTERED_NO_ID, ...) with the
+' recommended action. Nothing is changed in Domino, in the vault or on disk.
+'=====================================================================
+'#####################################################################
+' --- part 1: (Options) ---
+'#####################################################################
+Option Public
+Option Declare
+Use "BulkRegIdInv"
+'#####################################################################
+' --- part 2: Initialize ---
+'#####################################################################
+Sub Initialize
+	Call BR_RunIdInventory()
+End Sub

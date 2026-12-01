@@ -55,7 +55,7 @@ Option Declare
 Const BRU_VERSION = "4.7.0"
 Const BRU_IMPORT_REPLACE_ELSE_CREATE = 6
 Const BRU_SIGN_ALL = 32767             ' with a note ID: signs only that design element (never the data documents)
-Const BRU_LIB_ORDER = "BulkRegCommon,BulkRegAgents,BulkRegRecover,BulkRegDelete,BulkRegDeprov"
+Const BRU_LIB_ORDER = "BulkRegCommon,BulkRegAgents,BulkRegRecover,BulkRegDelete,BulkRegDeprov,BulkRegIdInv"
 Const BRU_LOG_VIEWS = "BulkReg\1. Runs - by date|BulkReg\2. Batches - by batch, tool, result|BulkReg\3. Users - by name|BulkReg\4. Results - by result, batch|BulkReg\5. Home servers - by server, batch|BulkReg\6. Problems - errors, failures, skipped|BulkReg\7. Skipped - no Internet address|BulkReg\8. Full log - by run"
 Const BRU_ACL_AUTHOR = 3
 Const BRU_JUMP_LIB = "BulkRegUpdate"                        ' this database's own library: DXL template of last resort

@@ -320,6 +320,7 @@ Function BR_ToolLabel(toolName As String) As String
 	Case "recover": BR_ToolLabel = "13-Recover"
 	Case "deleteusers": BR_ToolLabel = "14-DeleteUsers"
 	Case "deprovision": BR_ToolLabel = "15-Deprovision"
+	Case "idinventory": BR_ToolLabel = "16-IdInventory"
 	Case Else: BR_ToolLabel = toolName
 	End Select
 End Function

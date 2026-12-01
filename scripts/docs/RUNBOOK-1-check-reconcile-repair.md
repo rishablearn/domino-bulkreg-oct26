@@ -80,6 +80,7 @@ Record every count in the change ticket as you go (table in E4).
 | 09 `_gaps.csv` / 13 plan | not registered, ready for 02 | **D8** |
 | You decide the user must go | failed, unwanted, unregistered | **D9** (optional) |
 | `3_orphans.csv` | file nobody owns | **D9** (optional) |
+| Duplicate ID files, two IDs in the vault, users who cannot use their ID | (09 does not see these) | **D10** |
 
 **C2. Stop and escalate** if any of these is true:
 - Agent 13's plan and the cluster report disagree for the same user.
@@ -161,6 +162,32 @@ Only with written business-owner approval and a fresh `names.nsf` backup. (Regis
 - **Orphan files** (`3_orphans.csv`): under 1 MB → delete through AdminP after approval. With data → find the owner first (title, ACL, last modified). An orphan listed on several members (`AlsoOn`) is one replica set: handle it once.
 
 ---
+
+### D10. Duplicate or broken Notes IDs (agent 16)
+09 cannot see these: it groups ID files by NoteID (which differs between replicas and after DirSync recreates a Person document) and cannot count IDs in the vault. Agent 16 can. **Never recreate a user before step 2 has put him in the right category.**
+
+1. **Inventory (read-only).** If ID files exist in other folders (for example the `ids` folder copied from a second machine), list them in `IdInvExtraDirs`. `VaultServer` must be set. Run **BulkReg 3. Check and repair > 16 - ID Inventory**. Output: `IDINV_<run>.csv` and `_summary.txt` in `C:\BulkReg\reconcile\`. Filter on `Category` (F8).
+2. **Decide per user, least destructive first.** The right ID is the one named like the Person document (`RegisteredName`); every other ID is a leftover.
+
+   | Category | Do | Recreate? |
+   |---|---|---|
+   | `EXTRA_ID_FILE` | Keep the ID in the vault / the one handed out (normally the file with this NoteID, `IdFileOfThisNoteID=Y`); move the others to a restricted archive folder | No |
+   | `SECOND_VAULT_ID` | The vault administrator marks the other ID(s) (`OtherNamesInVault`) inactive or removes them, after checking nobody uses them | No |
+   | `REGISTERED_ID_NOT_IN_VAULT` | Get the existing ID into the vault: the user logs in once with it (the vault policy uploads it) or the vault administrator imports it | No |
+   | User cannot open a working ID (password lost, damaged file), category `OK` | Recover from the vault: password reset / ID download through your vault recovery process | No |
+   | `UNREGISTERED_WITH_ID` | Archive the ID file(s), the vault administrator removes the vault ID; then 02/03 register normally (D8) | New registration |
+   | `MULTIPLE_PERSON_DOCS` | One person twice: 09 `_duplicates.csv` and D4 (agent 12). Two people with one short name: fix the short name in AD first | Not yet |
+   | `ORPHAN_ID_FILE` | Check the registration log; archive after review, never hand it out | No |
+   | `REGISTERED_NO_ID` | Step 3 | **Yes** |
+
+3. **Recreate (only `REGISTERED_NO_ID`, written approval, `names.nsf` and mail backup):**
+   1. Search other machines and backups for the ID file first. Note the user's `MailServer` and `MailFile`.
+   2. Domino Administrator: delete the user through AdminP, **keep the mail file**, and handle the vault ID as your vault owner decides (mark inactive). Agent 14 cannot do this: it deletes only unregistered users.
+   3. Wait for AdminP, then for DirSync to recreate the Person document (unregistered, with `objectGUID`).
+   4. Runbook 2 R2–R11: in the batch file set this user's `MailFile` to the **old** path, so he gets his existing mail back (not `smith2.nsf`). Register (03), create/verify (08, 04).
+4. Run 16 again: every handled user is `OK`.
+
+**Suspected incident:** an ID in the vault or on disk that no administrator or batch created: stop (`bulkreg.cmd Stop`) and call the Domino / security owner before deleting anything.
 
 ## E. Verify and close (read-only)
 
@@ -293,6 +320,23 @@ Snapshots of removed documents: `<PasswordDir>\DEDUP_<run>\`. This folder can ho
 | `SKIP_MAIL_SHARED`, `SKIP_MAIL_NOT_CHECKED` | Another Person document uses the same mail path, or it could not be checked | Decide by hand; nothing is deleted |
 | `SKIP_NOT_REGISTERED` | No certificate | Agent 14 (D9) |
 | `CHANGED_*` | State changed between plan and change | Run again |
+
+### F8. Agent 16 (ID Inventory) categories
+
+| Category | Severity | Meaning |
+|---|---|---|
+| `OK` | OK | Registered, in the vault, at most one ID file (the one with its NoteID) |
+| `EXTRA_ID_FILE` | MEDIUM | More ID files than the one of this Person document (often other NoteIDs from another replica or an earlier run) |
+| `SECOND_VAULT_ID` | HIGH | Another name of this person (another hierarchical FullName value) is in the vault. Reported before the not-in-vault cases: even when the registered name itself is not in the vault, this is never a recreate case |
+| `REGISTERED_ID_NOT_IN_VAULT` | HIGH | Registered, not in the vault, but an ID file exists |
+| `REGISTERED_NO_ID` | CRITICAL | Registered, not in the vault and no ID file: the only case for a real recreate |
+| `UNREGISTERED_WITH_ID` | HIGH | Not registered, but an ID file or a vault ID exists, also under the document's own name (03 skips this user on purpose) |
+| `MULTIPLE_PERSON_DOCS` | HIGH | Several Person documents share the short name |
+| `ORPHAN_ID_FILE` | MEDIUM | An ID file whose short name matches no Person document |
+| `VAULT_NOT_CHECKED` | INFO | The vault could not be asked (`VaultServer` empty, `IdInvCheckVault=0`, or a flat registered name) |
+| `UNREGISTERED` | INFO | Not registered, no ID anywhere: normal for users still to be registered |
+
+ID files are grouped by the short name in their name (`<shortname>_<NoteID>.id`, run suffix removed; `FirstName_LastName` for a user without a short name). A folder listed twice is read once. A file without a NoteID suffix whose name ends in a hexadecimal-looking part (e.g. `sgt_abc.id`) can be grouped under the shorter name: check `ORPHAN_ID_FILE` rows by hand.
 
 ### F6. Settings used in this runbook (`bulkreg.ini`)
 

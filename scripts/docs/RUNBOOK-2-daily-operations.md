@@ -174,7 +174,7 @@ These two elements are the **only** code you ever paste, and they are also the D
 | `not a BulkReg tool database` / `backup or scratch copy` | Wrong file chosen as target (it has other code but no `BulkRegCommon`) | Choose the real `bulkreg.nsf`, or a new **empty** one for a first install |
 | `No template for the new ...` | The jump database lacks its own library or agent, or they were renamed | Repeat U0.2–U0.4 with the exact names |
 
-Manual paste in Designer still works as a fallback (not needed for a first install): paste the changed `.lss` files (libraries first: `BulkRegCommon`, `BulkRegAgents`, `BulkRegRecover`, `BulkRegDelete`, `BulkRegDeprov`, then the agents), Tools > Recompile All LotusScript, sign, then `bulkreg.cmd IniUpgrade -Yes`.
+Manual paste in Designer still works as a fallback (not needed for a first install): paste the changed `.lss` files (libraries first: `BulkRegCommon`, `BulkRegAgents`, `BulkRegRecover`, `BulkRegDelete`, `BulkRegDeprov`, `BulkRegIdInv`, then the agents), Tools > Recompile All LotusScript, sign, then `bulkreg.cmd IniUpgrade -Yes`.
 
 ---
 

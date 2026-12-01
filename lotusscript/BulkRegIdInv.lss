@@ -1,0 +1,419 @@
+'=====================================================================
+' Script Library : BulkRegIdInv            Version 4.7.0
+' Purpose        : Agent  BulkReg 3. Check and repair\16 - ID Inventory  ->  BR_RunIdInventory
+'                  READ-ONLY report of duplicate and problem Notes IDs. It changes NOTHING in Domino, in the vault
+'                  or on disk; it writes one CSV that puts every user into one category with the recommended action.
+' Uses           : BulkRegAgents (and through it BulkRegCommon).
+' Runs in        : HCL Domino Administrator client on WINDOWS (like every BulkReg agent)
+'
+' WHY IT EXISTS: 09 - Reconcile cannot see two problems:
+'   - two ID files of one person whose names carry DIFFERENT NoteIDs (<shortname>_<NoteID>.id): NoteIDs differ between
+'     replicas of names.nsf (e.g. after two machines were merged) and change when DirSync recreates a Person document;
+'   - a second ID of one person in the ID Vault under a slightly different name (09 only asks "is this exact name in
+'     the vault?").
+'   09 also compares only Person documents that have objectGUID. This report reads ALL Person documents.
+'
+' HOW: every ID file in IDFileDir (and IdInvExtraDirs) is grouped by person - the short name, with the NoteID suffix and
+'   any run suffix removed - and joined with ALL Person documents by short name (BR_PickShortName, the same rule 03 used
+'   to name the file; FirstName_LastName when there is none). The vault is asked about the document's own name and about
+'   every other hierarchical FullName value: another of these names in the vault = a second vault ID. Names of other
+'   Person documents with the same short name are shown in OtherNamesInVault (those rows are MULTIPLE_PERSON_DOCS).
+'
+' OUTPUT: <ReconcileDir>\IDINV_<run>.csv (one row per Person document, plus one per orphan ID file) and _summary.txt.
+'   Category / Severity / recommendation, as in RUNBOOKS.html, Runbook 1, D10:
+'     OK                          registered, in the vault, at most one ID file (the one with its NoteID)
+'     EXTRA_ID_FILE        MEDIUM more ID files than the one of this Person document: archive the others
+'     SECOND_VAULT_ID      HIGH   another name of this person is also in the vault: vault admin removes the extra ID
+'     REGISTERED_ID_NOT_IN_VAULT HIGH registered, not in the vault, but an ID file exists: get that ID into the vault
+'     REGISTERED_NO_ID     CRITICAL registered, not in the vault and no ID file: the only case for a real recreate
+'     UNREGISTERED_WITH_ID HIGH   not registered but an ID (file or vault) exists: clean up, then 03 registers
+'     MULTIPLE_PERSON_DOCS HIGH   several Person documents share the short name: one person twice, or a clash
+'     ORPHAN_ID_FILE       MEDIUM an ID file whose short name matches no Person document
+'     VAULT_NOT_CHECKED    INFO   the vault could not be asked (see Detail)
+'     UNREGISTERED         INFO   not registered, no ID anywhere (normal for users still to be registered)
+'
+' Config (bulkreg.ini, optional):
+'   IdInvExtraDirs=     more folders with ID files, separated by ; (e.g. the ids folder copied from a second machine)
+'   IdInvCheckVault=1   0 = do not ask the vault (faster; categories that need the vault are then not reported)
+'   VaultServer=        (existing key) the vault server that is asked
+'=====================================================================
+'#####################################################################
+' --- part 1: (Options) ---
+'#####################################################################
+Option Public
+Option Declare
+Use "BulkRegAgents"
+'#####################################################################
+' --- part 2: (Declarations) ---
+'#####################################################################
+Type BRIdFile
+	FName As String             ' file name, e.g. jdoe_8FA.id
+	Folder As String            ' folder it was found in (with separator)
+	PKey As String              ' person key: sanitised short name, lower case
+	NoteSfx As String           ' NoteID in the name ("" = none)
+	SizeB As Long
+	Stamp As String
+End Type
+
+Dim gIdF() As BRIdFile          ' all ID files found
+Dim gNIdF As Long
+Dim gIdByKey List As String     ' person key -> "i|j|..." indexes into gIdF
+Dim gIvSrv As String            ' vault server asked ("" = vault not asked)
+Dim gIvCache List As String     ' lower-case name -> IN_VAULT / NOT_IN_VAULT / CHECK_ERROR(...)
+
+'#####################################################################
+' --- part 3: Subs and Functions ---
+'#####################################################################
+Sub BR_RunIdInventory()
+	Call BRI_Cleanup()
+	Call BRI_Main()
+	Call BRI_Cleanup()
+End Sub
+
+Sub BRI_Cleanup()
+	On Error Resume Next
+	Erase gIdF: gNIdF = 0
+	Erase gIdByKey: Erase gIvCache
+	gIvSrv = ""
+End Sub
+
+Sub BRI_Main()
+	On Error GoTo ErrH
+	Dim db As NotesDatabase, col As NotesDocumentCollection, d As NotesDocument
+	Dim pNid() As String, pUnid() As String, pName() As String, pAll() As String, pShort() As String, pKey() As String
+	Dim pInet() As String, pMS() As String, pMF() As String, pReg() As Boolean, pGuid() As Boolean
+	Dim nP As Long, cap As Long, pByKey List As String, i As Long, j As Integer, k As String, em As String
+	Dim outDir As String, csv As String, fh As Integer, cnt List As Long, sumTxt As String, msg As String
+	Dim dirs As Variant, x As Variant, nDirs As Integer, checkVault As Boolean, vNote As String
+	Dim cat As String, sev As String, rec As String, det As String, row As String, members As Variant, nFiles As Integer
+	Dim fileList As String, matchN As Integer, vs As String, other As String, nm As String, fIdx As Variant
+	Dim dirList As String, seenDir List As Boolean
+
+	If Not BR_Init("IdInventory") Then Exit Sub
+
+	' ---------- 1. ID files in IDFileDir and IdInvExtraDirs ----------
+	dirList = BR_CfgDir("IDFileDir", "ids")
+	If Trim$(CfgS("IdInvExtraDirs", "")) <> "" Then dirList = dirList & ";" & CfgS("IdInvExtraDirs", "")
+	dirs = Split(dirList, ";")
+	For j = 0 To UBound(dirs)
+		k = Trim$(CStr(dirs(j)))
+		If k <> "" Then
+			k = BR_LocalPath(k)
+			If Right$(k, 1) <> gSep Then k = k & gSep
+			If Not IsElement(seenDir(LCase$(k))) Then                     ' a folder listed twice would double every file
+				seenDir(LCase$(k)) = True
+				Call BRI_LoadFolder(k)
+				nDirs = nDirs + 1
+			End If
+		End If
+	Next
+	BR_Log LVL_INFO, "ID Inventory: " & gNIdF & " ID file(s) in " & nDirs & " folder(s): " & dirList
+
+	' ---------- 2. ALL Person documents (not only DirSync ones) ----------
+	Set db = BR_OpenDirectory()
+	Set col = db.Search({Form = "Person"}, Nothing, 0)
+	cap = col.Count + 1
+	ReDim pNid(cap), pUnid(cap), pName(cap), pAll(cap), pShort(cap), pKey(cap), pInet(cap), pMS(cap), pMF(cap), pReg(cap), pGuid(cap)
+	Set d = col.GetFirstDocument()
+	Do While Not (d Is Nothing)
+		If nP > UBound(pNid) Then
+			cap = cap * 2
+			ReDim Preserve pNid(cap), pUnid(cap), pName(cap), pAll(cap), pShort(cap), pKey(cap), pInet(cap), pMS(cap), pMF(cap), pReg(cap), pGuid(cap)
+		End If
+		pNid(nP) = d.NoteID
+		pUnid(nP) = d.UniversalID
+		pAll(nP) = BRI_HierNames(d)
+		pName(nP) = BRI_FirstName(d)
+		pShort(nP) = BR_PickShortName(d)
+		pKey(nP) = BRI_Key(pShort(nP))
+		If pKey(nP) = "" Then pKey(nP) = BRI_Key(BR_Item(d, "FirstName") & "_" & BR_Item(d, "LastName"))   ' as 03 named the file then
+		If pKey(nP) = "" Or pKey(nP) = "_" Then pKey(nP) = "#" & LCase$(pNid(nP))                       ' no name at all: never grouped
+		pInet(nP) = BR_Item(d, "InternetAddress")
+		pMS(nP) = BR_Item(d, "MailServer")
+		pMF(nP) = BR_Item(d, "MailFile")
+		pReg(nP) = BR_IsRegistered(d)
+		pGuid(nP) = d.HasItem("objectGUID")
+		If IsElement(pByKey(pKey(nP))) Then pByKey(pKey(nP)) = pByKey(pKey(nP)) & "|" & nP Else pByKey(pKey(nP)) = CStr(nP)
+		nP = nP + 1
+		If nP Mod 1000 = 0 Then Print "BulkReg ID Inventory: " & nP & " Person documents read"
+		Set d = col.GetNextDocument(d)
+	Loop
+	Set col = Nothing
+	BR_Log LVL_INFO, "ID Inventory: " & nP & " Person documents read"
+
+	' ---------- 3. vault ----------
+	checkVault = CfgB("IdInvCheckVault", True)
+	gIvSrv = Trim$(CfgS("VaultServer", ""))
+	If Not checkVault Then
+		gIvSrv = "": vNote = "IdInvCheckVault=0: the vault was not asked"
+	ElseIf gIvSrv = "" Or InStr(gIvSrv, "<") > 0 Then
+		gIvSrv = "": vNote = "VaultServer is not set in bulkreg.ini: the vault was not asked"
+	End If
+	If vNote <> "" Then BR_Log LVL_WARN, "ID Inventory: " & vNote
+
+	' ---------- 4. one row per Person document ----------
+	outDir = BR_CfgDir("ReconcileDir", "reconcile")
+	On Error Resume Next
+	MkDir Left$(outDir, Len(outDir) - 1)
+	Err = 0
+	On Error GoTo ErrH
+	If Not BR_DirWritable(outDir) Then outDir = gRunDir
+	csv = outDir & "IDINV_" & gRunID & ".csv"
+	fh = BR_CsvOpen(csv, "Category,Severity,ShortName,NoteID,UNID,RegisteredName,Registered,DirSync,VaultStatus,OtherNamesInVault,IdFiles,IdFileOfThisNoteID,PersonDocsWithShortName,InternetAddress,MailServer,MailFile,Detail,Recommendation")
+
+	For i = 0 To nP - 1
+		members = Split(pByKey(pKey(i)), "|")
+		fileList = "": matchN = 0: nFiles = 0
+		If IsElement(gIdByKey(pKey(i))) Then
+			fIdx = Split(gIdByKey(pKey(i)), "|")
+			For j = 0 To UBound(fIdx)
+				nFiles = nFiles + 1
+				fileList = fileList & BR_IIfStr(fileList <> "", " ; ", "") & gIdF(CLng(fIdx(j))).Folder & gIdF(CLng(fIdx(j))).FName & " (" & gIdF(CLng(fIdx(j))).Stamp & ", " & gIdF(CLng(fIdx(j))).SizeB & " bytes)"
+				If UCase$(gIdF(CLng(fIdx(j))).NoteSfx) = UCase$(pNid(i)) Then matchN = matchN + 1
+			Next
+		End If
+
+		' vault: the registered name, then every other hierarchical name of this person
+		vs = "": other = ""
+		If gIvSrv <> "" Then
+			If InStr(pName(i), "/") > 0 Then vs = BRI_Vault(pName(i))       ' registered or not: an unregistered user with a vault ID matters too
+			other = BRI_OtherInVault(pName(i), pAll(i))
+			For j = 0 To UBound(members)
+				If CLng(members(j)) <> i Then other = BRI_JoinNew(other, BRI_OtherInVault(pName(i), pAll(CLng(members(j)))))
+			Next
+		Else
+			vs = "NOT_CHECKED"
+		End If
+
+		det = "": cat = "": sev = "": rec = ""
+		If UBound(members) > 0 Then
+			cat = "MULTIPLE_PERSON_DOCS": sev = "HIGH"
+			det = (UBound(members) + 1) & " Person documents have the short name '" & pShort(i) & "' (NoteIDs " & BRI_NoteIDs(members, pNid) & ")"
+			rec = "Decide whether this is one person twice (09 _duplicates.csv, agent 12 for an unregistered full duplicate) or two people with the same short name (fix the short name in AD). Do not register or recreate until this is clear"
+		ElseIf pReg(i) Then
+			If other <> "" Then
+				cat = "SECOND_VAULT_ID": sev = "HIGH"
+				det = "the vault holds: " & other & " (registered name: " & pName(i) & ", vault status of that name: " & vs & ")"
+				rec = "Do NOT recreate. The right ID is the one named like the Person document (" & pName(i) & ")" & _
+				BR_IIfStr(vs = "NOT_IN_VAULT", "; that name is NOT in the vault, so first find out with the vault administrator which ID the user really uses", "") & _
+				". The vault administrator marks the other ID(s) inactive or removes them after checking who uses them"
+			ElseIf vs = "NOT_IN_VAULT" And nFiles = 0 Then
+				cat = "REGISTERED_NO_ID": sev = "CRITICAL"
+				det = "registered, the vault has no ID for " & pName(i) & " and no ID file was found"
+				rec = "Only case for a real recreate (Runbook 1, D10 step 4): AdminP delete keeping the mail file, re-register through DirSync + 02/03 with the old MailFile path. First check other machines and backups for the ID file"
+			ElseIf vs = "NOT_IN_VAULT" Then
+				cat = "REGISTERED_ID_NOT_IN_VAULT": sev = "HIGH"
+				det = "registered, not in the vault " & gIvSrv & "; ID file(s): " & fileList
+				rec = "Do NOT recreate. Get this ID into the vault: the user logs in once with the ID file (the vault policy uploads it), or the vault administrator imports it. Then run this report again"
+			ElseIf nFiles > 1 Or (nFiles = 1 And matchN = 0) Then
+				cat = "EXTRA_ID_FILE": sev = "MEDIUM"
+				det = nFiles & " ID file(s), " & matchN & " named with this document's NoteID " & pNid(i) & ": " & fileList
+				rec = "Do NOT recreate. Keep the ID in the vault / the one handed out (normally the file with NoteID " & pNid(i) & "); move the others to a restricted archive folder (BulkReg never deletes ID files)"
+			ElseIf Left$(vs, 11) = "NOT_CHECKED" Or Left$(vs, 11) = "CHECK_ERROR" Or vs = "" Then
+				cat = "VAULT_NOT_CHECKED": sev = "INFO"
+				det = BR_IIfStr(vNote <> "", vNote, "vault status: " & vs & BR_IIfStr(InStr(pName(i), "/") = 0, " (registered name is not hierarchical: " & pName(i) & ")", ""))
+				rec = "Set VaultServer in bulkreg.ini (and IdInvCheckVault=1), then run again"
+			Else
+				cat = "OK": sev = "OK"
+				rec = "Nothing to do"
+			End If
+		Else
+			If vs = "IN_VAULT" Then other = BRI_JoinNew(pName(i), other)
+			If nFiles > 0 Or other <> "" Then
+				cat = "UNREGISTERED_WITH_ID": sev = "HIGH"
+				det = "not registered, but " & BR_IIfStr(nFiles > 0, "ID file(s): " & fileList, "") & BR_IIfStr(other <> "", BR_IIfStr(nFiles > 0, "; ", "") & "in the vault: " & other, "")
+				rec = "An earlier attempt created an ID (03 skips this user on purpose). Check the registration log; archive the ID file(s), the vault administrator removes the vault ID; then 02/03 register normally"
+			Else
+				cat = "UNREGISTERED": sev = "INFO"
+				If vNote <> "" Then det = vNote & " - a vault ID of this user would not be seen"
+				rec = "Normal for a user still to be registered (02/03)"
+			End If
+		End If
+		If IsElement(cnt(cat)) Then cnt(cat) = cnt(cat) + 1 Else cnt(cat) = 1
+		row = Q(cat) & "," & Q(sev) & "," & Q(pShort(i)) & "," & Q(pNid(i)) & "," & Q(pUnid(i)) & "," & Q(pName(i)) & "," & _
+		Q(BR_IIfStr(pReg(i), "Y", "N")) & "," & Q(BR_IIfStr(pGuid(i), "Y", "N")) & "," & Q(vs) & "," & Q(other) & "," & Q(fileList) & "," & _
+		Q(BR_IIfStr(nFiles = 0, "-", BR_IIfStr(matchN > 0, "Y", "N"))) & "," & Q(CStr(UBound(members) + 1)) & "," & Q(pInet(i)) & "," & _
+		Q(pMS(i)) & "," & Q(pMF(i)) & "," & Q(det) & "," & Q(rec)
+		Print #fh, row
+		If (i + 1) Mod 500 = 0 Then Print "BulkReg ID Inventory: " & (i + 1) & " of " & nP & " users checked"
+	Next
+
+	' ---------- 5. ID files that belong to no Person document ----------
+	ForAll fl In gIdByKey
+		If Not IsElement(pByKey(ListTag(fl))) Then
+			fIdx = Split(CStr(fl), "|")
+			fileList = ""
+			For j = 0 To UBound(fIdx)
+				fileList = fileList & BR_IIfStr(fileList <> "", " ; ", "") & gIdF(CLng(fIdx(j))).Folder & gIdF(CLng(fIdx(j))).FName & " (" & gIdF(CLng(fIdx(j))).Stamp & ")"
+			Next
+			cat = "ORPHAN_ID_FILE"
+			If IsElement(cnt(cat)) Then cnt(cat) = cnt(cat) + 1 Else cnt(cat) = 1
+			Print #fh, Q(cat) & "," & Q("MEDIUM") & "," & Q(ListTag(fl)) & ",,,,,,,," & Q(fileList) & ",,0,,,," & _
+			Q("no Person document has this short name") & "," & _
+			Q("Check the registration log for this name (renamed or deleted user?). Archive the file in a restricted folder after review; never hand it out")
+		End If
+	End ForAll
+	Close #fh
+
+	' ---------- summary ----------
+	sumTxt = "BulkReg " & BR_VERSION & " ID inventory " & gRunID & Chr$(13) & Chr$(10) & _
+	"Person documents: " & nP & " | ID files: " & gNIdF & " in " & dirList & Chr$(13) & Chr$(10) & _
+	"Vault: " & BR_IIfStr(gIvSrv <> "", gIvSrv, vNote) & Chr$(13) & Chr$(10) & Chr$(13) & Chr$(10)
+	ForAll c In cnt
+		sumTxt = sumTxt & ListTag(c) & ": " & c & Chr$(13) & Chr$(10)
+	End ForAll
+	sumTxt = sumTxt & Chr$(13) & Chr$(10) & "Report: " & csv & Chr$(13) & Chr$(10) & "What to do per category: RUNBOOKS.html, Runbook 1, D10. Nothing was changed."
+	Call BR_AppendLine(outDir & "IDINV_" & gRunID & "_summary.txt", sumTxt)
+	msg = "ID inventory (read-only, nothing was changed)" & Chr$(10) & Chr$(10) & Replace(sumTxt, Chr$(13) & Chr$(10), Chr$(10))
+	BR_Log LVL_WARN, Replace(sumTxt, Chr$(13) & Chr$(10), " | ")
+	BR_Close "ID inventory: " & nP & " users, " & gNIdF & " ID files"
+	BR_Msg msg, 64
+	Exit Sub
+ErrH:
+	em = Error$ & " (err " & Err & ", line " & Erl & ")"
+	BR_Log LVL_ERROR, "ID Inventory aborted: " & em
+	On Error Resume Next
+	Close #fh
+	BR_Close "ABORTED"
+	BR_Msg "ID Inventory aborted (nothing was changed): " & em & Chr$(10) & "See " & gDebugFile, 16
+	Exit Sub
+End Sub
+
+' Lists one folder's *.id files into gIdF (names first: no other Dir$ may run inside the Dir$ loop)
+Sub BRI_LoadFolder(folder As String)
+	On Error GoTo ErrH
+	Dim f As String, fnames() As String, n As Long, i As Long, fbase As String, sfx As String, idx As Long
+	ReDim fnames(0)
+	f = Dir$(folder & "*.id", 0)
+	Do While f <> ""
+		ReDim Preserve fnames(n)
+		fnames(n) = f: n = n + 1
+		f = Dir$()
+	Loop
+	For i = 0 To n - 1
+		If gNIdF = 0 Then
+			ReDim gIdF(50)
+		ElseIf gNIdF > UBound(gIdF) Then
+			ReDim Preserve gIdF(gNIdF * 2)
+		End If
+		fbase = Left$(fnames(i), Len(fnames(i)) - 3)
+		If LCase$(fbase) Like "*_########-######" Then fbase = Left$(fbase, Len(fbase) - 16)    ' run suffix of a re-run
+		sfx = BRI_NoteSuffix(fbase)
+		If sfx <> "" Then fbase = Left$(fbase, Len(fbase) - Len(sfx) - 1)
+		idx = gNIdF
+		gIdF(idx).FName = fnames(i)
+		gIdF(idx).Folder = folder
+		gIdF(idx).PKey = BRI_Key(fbase)
+		gIdF(idx).NoteSfx = sfx
+		On Error Resume Next
+		gIdF(idx).SizeB = FileLen(folder & fnames(i))
+		gIdF(idx).Stamp = Format$(FileDateTime(folder & fnames(i)), "yyyy-mm-dd hh:nn")
+		Err = 0
+		On Error GoTo ErrH
+		If IsElement(gIdByKey(gIdF(idx).PKey)) Then gIdByKey(gIdF(idx).PKey) = gIdByKey(gIdF(idx).PKey) & "|" & idx Else gIdByKey(gIdF(idx).PKey) = CStr(idx)
+		gNIdF = gNIdF + 1
+	Next
+	Exit Sub
+ErrH:
+	BR_Log LVL_WARN, "ID Inventory: folder " & folder & " could not be listed (" & Error$ & ", err " & Err & ") - skipped"
+	Exit Sub
+End Sub
+
+' The last "_xxx" part of a file name when it is a NoteID (1 to 8 hexadecimal digits), else ""
+Function BRI_NoteSuffix(fbase As String) As String
+	Dim i As Integer, s As String
+	For i = Len(fbase) To 1 Step -1
+		If Mid$(fbase, i, 1) = "_" Then
+			s = Mid$(fbase, i + 1)
+			If Len(s) >= 1 And Len(s) <= 8 And BRI_IsHex(s) Then BRI_NoteSuffix = s
+			Exit Function
+		End If
+	Next
+End Function
+
+Function BRI_IsHex(s As String) As Boolean
+	Dim i As Integer
+	For i = 1 To Len(s)
+		If Not (Mid$(s, i, 1) Like "[0-9A-Fa-f]") Then Exit Function
+	Next
+	BRI_IsHex = (Len(s) > 0)
+End Function
+
+' Person key: the short name as 03 used it in the ID file name (letters, digits, _ . -), lower case
+Function BRI_Key(s As String) As String
+	Dim i As Integer, c As String, t As String
+	For i = 1 To Len(s)
+		c = Mid$(s, i, 1)
+		If c Like "[A-Za-z0-9_.-]" Then t = t & c
+	Next
+	BRI_Key = LCase$(t)
+End Function
+
+' First hierarchical FullName value (the registered name), else the first value
+Function BRI_FirstName(d As NotesDocument) As String
+	Dim v As Variant, i As Integer
+	If Not d.HasItem("FullName") Then Exit Function
+	v = d.GetItemValue("FullName")
+	For i = 0 To UBound(v)
+		If InStr(CStr(v(i)), "/") > 0 Then
+			BRI_FirstName = Trim$(CStr(v(i)))
+			Exit Function
+		End If
+	Next
+	BRI_FirstName = Trim$(CStr(v(0)))
+End Function
+
+' All hierarchical FullName values, separated by |
+Function BRI_HierNames(d As NotesDocument) As String
+	Dim v As Variant, i As Integer, s As String
+	If Not d.HasItem("FullName") Then Exit Function
+	v = d.GetItemValue("FullName")
+	For i = 0 To UBound(v)
+		If InStr(CStr(v(i)), "/") > 0 Then s = s & BR_IIfStr(s <> "", "|", "") & Trim$(CStr(v(i)))
+	Next
+	BRI_HierNames = s
+End Function
+
+' Vault status of one name (cached: every name is asked once)
+Function BRI_Vault(nm As String) As String
+	Dim k As String
+	k = LCase$(Trim$(nm))
+	If k = "" Then Exit Function
+	If Not IsElement(gIvCache(k)) Then gIvCache(k) = BR_VaultStatus(nm, gIvSrv)
+	BRI_Vault = gIvCache(k)
+End Function
+
+' Names among "a|b|c" (other than regName) that are IN the vault, separated by " ; "
+Function BRI_OtherInVault(regName As String, names As String) As String
+	Dim v As Variant, i As Integer, s As String
+	If names = "" Then Exit Function
+	v = Split(names, "|")
+	For i = 0 To UBound(v)
+		If Trim$(CStr(v(i))) <> "" And LCase$(Trim$(CStr(v(i)))) <> LCase$(Trim$(regName)) Then
+			If BRI_Vault(CStr(v(i))) = "IN_VAULT" Then s = BRI_JoinNew(s, Trim$(CStr(v(i))))
+		End If
+	Next
+	BRI_OtherInVault = s
+End Function
+
+' a ; b joined without repeating entries
+Function BRI_JoinNew(a As String, b As String) As String
+	Dim v As Variant, i As Integer, s As String
+	s = a
+	If b = "" Then
+		BRI_JoinNew = s: Exit Function
+	End If
+	v = Split(b, " ; ")
+	For i = 0 To UBound(v)
+		If InStr(" ; " & LCase$(s) & " ; ", " ; " & LCase$(CStr(v(i))) & " ; ") = 0 Then s = s & BR_IIfStr(s <> "", " ; ", "") & CStr(v(i))
+	Next
+	BRI_JoinNew = s
+End Function
+
+Function BRI_NoteIDs(members As Variant, pNid() As String) As String
+	Dim i As Integer, s As String
+	For i = 0 To UBound(members)
+		s = s & BR_IIfStr(s <> "", ", ", "") & pNid(CLng(members(i)))
+	Next
+	BRI_NoteIDs = s
+End Function

@@ -35,8 +35,8 @@ Every action is audited (CSV per run in `C:\BulkReg\audit\` and the central log 
 README.md, RUNBOOKS.html   the two documents
 VERSION                    current release (4.7.0)
 config/        bulkreg.ini, server_mapping.csv               (templates, no secrets)
-lotusscript/   BulkRegCommon, BulkRegAgents, BulkRegRecover, BulkRegDelete, BulkRegDeprov   (script libraries: all code)
-               Agent00 ... Agent15                           (one-line agents: Use + Call BR_Run...)
+lotusscript/   BulkRegCommon, BulkRegAgents, BulkRegRecover, BulkRegDelete, BulkRegDeprov, BulkRegIdInv   (script libraries: all code)
+               Agent00 ... Agent16                           (one-line agents: Use + Call BR_Run...)
 lotusscript/jump/  BulkRegUpdate + JumpAgent_UpdateFromKit  code of the jump database BulkReg_Update.nsf (DXL updater)
 scripts/windows/  bulkreg.cmd + bulkreg.ps1                  helper (Check, DryRun, Batches, Stop, Versions ...)
                   BulkReg_ClusterReconcile.ps1               cross-cluster mail report (read-only)
@@ -67,6 +67,7 @@ archive/          older documents and retired scripts
 | BulkReg 3. Check and repair | 11 - Batch Manager | State of every batch; `RECOVER` / `RESUME` / `REMAINDER` / `CLOSE <id>` | Batch files only |
 | BulkReg 3. Check and repair | 12 - Remove Duplicates | Removes unregistered full duplicates from `_duplicates.csv`; type `REMOVE` | **Yes** |
 | BulkReg 3. Check and repair | 13 - Recover Users | Checks every user and repairs: mail files, cut-off files, stale batches, replicas; type `RECOVER` | **Yes** |
+| BulkReg 3. Check and repair | 16 - ID Inventory | **Read-only** report of duplicate and problem Notes IDs: ID files grouped by person (any NoteID), all Person documents, every name of a person asked in the vault; `IDINV_<run>.csv` with a category per user (Runbook 1, D10) | No |
 | BulkReg 4. Remove users | 14 - Delete Users | Deletes failed, unregistered users you list; type `DELETEUSERS` | **Yes** |
 | BulkReg 4. Remove users | 15 - Deprovision AD Leavers | Registered users deleted in AD: disable (deny group), delete after a grace period, reinstate if back; type `DEPROVISION` | **Yes** |
 | BulkReg 5. Maintenance | 05 - Export to Registration Text File | Optional export; not part of the normal sequence | No |
@@ -247,6 +248,7 @@ The jump database only changes when `lotusscript\jump\` changes (then repeat ste
 - **Agents 08 and 13 never create a mail file that another cluster member still holds**, and never create one while a member does not answer (`HOME_MISSING_COPY_ELSEWHERE`, `MEMBER_UNREACHABLE`). Before, a lost home copy could be replaced by an unrelated empty database.
 - **Agent 14 - Delete Users** (failed, unregistered users from a CSV you approve).
 - **Agent 15 - Deprovision AD Leavers** (registered users deleted in AD: disable, grace period, delete; section 5).
+- **Agent 16 - ID Inventory** (read-only): finds duplicate ID files, second IDs in the vault and users without a usable ID, which 09 cannot see; what to do per user: Runbook 1, D10.
 - **Jump database `BulkReg_Update.nsf`**: updates `bulkreg.nsf` through DXL (scratch test, backup, import, compile, sign) and adds new `bulkreg.ini` keys in place (section 6). It needs the audit database and records every run there.
 - **Audit database:** successful deletions, disables and reinstatements (agents 12, 14, 15) are now always recorded as Audit documents; before, the default `LogDbAudit=CHANGES` left them in the local CSV only. 13's mail and replica changes count as changes.
 - Agent 12 now passes vault action 2 (`VAULT_RETAIN`) as its comment always intended; it passed 0, which HCL documents as "mark inactive". The audit folder of agents 14 and 15 is now labelled `DRYRUN` / `LIVE-PRODUCTION` instead of `READ-ONLY`.

@@ -96,7 +96,7 @@ footer{color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);padd
   <div class="eyebrow">HCL Software &middot; BulkReg 4.7.0</div>
   <h1>BulkReg runbooks</h1>
   <p>Both runbooks on one page. Setup, upgrade and reference: <code>README.md</code>. <strong>Runbook 2</strong> is the routine for every working day. <strong>Runbook 1</strong> is the fixed sequence when something is wrong or unknown: check, reconcile, repair, verify.</p>
-  <div class="meta"><span>Version 4.7.0</span><span>November 2026</span><span>Internal &ndash; confidential</span><span>Not yet tested against Domino</span></div>
+  <div class="meta"><span>Version 4.7.0</span><span>December 2026</span><span>Internal &ndash; confidential</span><span>Not yet tested against Domino</span></div>
   <div class="tools"><button type="button" class="menu">Contents</button><button type="button" id="print">Print / save as PDF</button></div>
 </div></header>
 <div class="wrap">
@@ -359,6 +359,11 @@ footer{color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);padd
 <td>file nobody owns</td>
 <td><strong>D9</strong> (optional)</td>
 </tr>
+<tr>
+<td>Duplicate ID files, two IDs in the vault, users who cannot use their ID</td>
+<td>(09 does not see these)</td>
+<td><strong>D10</strong></td>
+</tr>
 </tbody>
 </table></div>
 <p><strong>C2. Stop and escalate</strong> if any of these is true:
@@ -434,6 +439,72 @@ footer{color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);padd
   Agent 14 never deletes registered users, ID files or vault entries. A deleted Person document can only come back from its DXL snapshot (<code>&lt;PasswordDir&gt;\DELETE_&lt;run&gt;\</code>) or the <code>names.nsf</code> backup.
 - <strong>Orphan files</strong> (<code>3_orphans.csv</code>): under 1 MB → delete through AdminP after approval. With data → find the owner first (title, ACL, last modified). An orphan listed on several members (<code>AlsoOn</code>) is one replica set: handle it once.</p>
 <hr />
+<h4 id="d10-duplicate-or-broken-notes-ids-agent-16">D10. Duplicate or broken Notes IDs (agent 16)</h4>
+<p>09 cannot see these: it groups ID files by NoteID (which differs between replicas and after DirSync recreates a Person document) and cannot count IDs in the vault. Agent 16 can. <strong>Never recreate a user before step 2 has put him in the right category.</strong></p>
+<ol>
+<li><strong>Inventory (read-only).</strong> If ID files exist in other folders (for example the <code>ids</code> folder copied from a second machine), list them in <code>IdInvExtraDirs</code>. <code>VaultServer</code> must be set. Run <strong>BulkReg 3. Check and repair &gt; 16 - ID Inventory</strong>. Output: <code>IDINV_&lt;run&gt;.csv</code> and <code>_summary.txt</code> in <code>C:\BulkReg\reconcile\</code>. Filter on <code>Category</code> (F8).</li>
+<li><strong>Decide per user, least destructive first.</strong> The right ID is the one named like the Person document (<code>RegisteredName</code>); every other ID is a leftover.</li>
+</ol>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>Category</th>
+<th>Do</th>
+<th>Recreate?</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>EXTRA_ID_FILE</code></td>
+<td>Keep the ID in the vault / the one handed out (normally the file with this NoteID, <code>IdFileOfThisNoteID=Y</code>); move the others to a restricted archive folder</td>
+<td>No</td>
+</tr>
+<tr>
+<td><code>SECOND_VAULT_ID</code></td>
+<td>The vault administrator marks the other ID(s) (<code>OtherNamesInVault</code>) inactive or removes them, after checking nobody uses them</td>
+<td>No</td>
+</tr>
+<tr>
+<td><code>REGISTERED_ID_NOT_IN_VAULT</code></td>
+<td>Get the existing ID into the vault: the user logs in once with it (the vault policy uploads it) or the vault administrator imports it</td>
+<td>No</td>
+</tr>
+<tr>
+<td>User cannot open a working ID (password lost, damaged file), category <code>OK</code></td>
+<td>Recover from the vault: password reset / ID download through your vault recovery process</td>
+<td>No</td>
+</tr>
+<tr>
+<td><code>UNREGISTERED_WITH_ID</code></td>
+<td>Archive the ID file(s), the vault administrator removes the vault ID; then 02/03 register normally (D8)</td>
+<td>New registration</td>
+</tr>
+<tr>
+<td><code>MULTIPLE_PERSON_DOCS</code></td>
+<td>One person twice: 09 <code>_duplicates.csv</code> and D4 (agent 12). Two people with one short name: fix the short name in AD first</td>
+<td>Not yet</td>
+</tr>
+<tr>
+<td><code>ORPHAN_ID_FILE</code></td>
+<td>Check the registration log; archive after review, never hand it out</td>
+<td>No</td>
+</tr>
+<tr>
+<td><code>REGISTERED_NO_ID</code></td>
+<td>Step 3</td>
+<td><strong>Yes</strong></td>
+</tr>
+</tbody>
+</table></div>
+<ol start="3">
+<li><strong>Recreate (only <code>REGISTERED_NO_ID</code>, written approval, <code>names.nsf</code> and mail backup):</strong></li>
+<li>Search other machines and backups for the ID file first. Note the user's <code>MailServer</code> and <code>MailFile</code>.</li>
+<li>Domino Administrator: delete the user through AdminP, <strong>keep the mail file</strong>, and handle the vault ID as your vault owner decides (mark inactive). Agent 14 cannot do this: it deletes only unregistered users.</li>
+<li>Wait for AdminP, then for DirSync to recreate the Person document (unregistered, with <code>objectGUID</code>).</li>
+<li>Runbook 2 R2–R11: in the batch file set this user's <code>MailFile</code> to the <strong>old</strong> path, so he gets his existing mail back (not <code>smith2.nsf</code>). Register (03), create/verify (08, 04).</li>
+<li>Run 16 again: every handled user is <code>OK</code>.</li>
+</ol>
+<p><strong>Suspected incident:</strong> an ID in the vault or on disk that no administrator or batch created: stop (<code>bulkreg.cmd Stop</code>) and call the Domino / security owner before deleting anything.</p>
 <h3 id="e-verify-and-close-read-only">E. Verify and close (read-only)</h3>
 <div class="tw"><table>
 <thead>
@@ -912,6 +983,69 @@ footer{color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);padd
 </tr>
 </tbody>
 </table></div>
+<h4 id="f8-agent-16-id-inventory-categories">F8. Agent 16 (ID Inventory) categories</h4>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>Category</th>
+<th>Severity</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>OK</code></td>
+<td>OK</td>
+<td>Registered, in the vault, at most one ID file (the one with its NoteID)</td>
+</tr>
+<tr>
+<td><code>EXTRA_ID_FILE</code></td>
+<td>MEDIUM</td>
+<td>More ID files than the one of this Person document (often other NoteIDs from another replica or an earlier run)</td>
+</tr>
+<tr>
+<td><code>SECOND_VAULT_ID</code></td>
+<td>HIGH</td>
+<td>Another name of this person (another hierarchical FullName value) is in the vault. Reported before the not-in-vault cases: even when the registered name itself is not in the vault, this is never a recreate case</td>
+</tr>
+<tr>
+<td><code>REGISTERED_ID_NOT_IN_VAULT</code></td>
+<td>HIGH</td>
+<td>Registered, not in the vault, but an ID file exists</td>
+</tr>
+<tr>
+<td><code>REGISTERED_NO_ID</code></td>
+<td>CRITICAL</td>
+<td>Registered, not in the vault and no ID file: the only case for a real recreate</td>
+</tr>
+<tr>
+<td><code>UNREGISTERED_WITH_ID</code></td>
+<td>HIGH</td>
+<td>Not registered, but an ID file or a vault ID exists, also under the document's own name (03 skips this user on purpose)</td>
+</tr>
+<tr>
+<td><code>MULTIPLE_PERSON_DOCS</code></td>
+<td>HIGH</td>
+<td>Several Person documents share the short name</td>
+</tr>
+<tr>
+<td><code>ORPHAN_ID_FILE</code></td>
+<td>MEDIUM</td>
+<td>An ID file whose short name matches no Person document</td>
+</tr>
+<tr>
+<td><code>VAULT_NOT_CHECKED</code></td>
+<td>INFO</td>
+<td>The vault could not be asked (<code>VaultServer</code> empty, <code>IdInvCheckVault=0</code>, or a flat registered name)</td>
+</tr>
+<tr>
+<td><code>UNREGISTERED</code></td>
+<td>INFO</td>
+<td>Not registered, no ID anywhere: normal for users still to be registered</td>
+</tr>
+</tbody>
+</table></div>
+<p>ID files are grouped by the short name in their name (<code>&lt;shortname&gt;_&lt;NoteID&gt;.id</code>, run suffix removed; <code>FirstName_LastName</code> for a user without a short name). A folder listed twice is read once. A file without a NoteID suffix whose name ends in a hexadecimal-looking part (e.g. <code>sgt_abc.id</code>) can be grouped under the shorter name: check <code>ORPHAN_ID_FILE</code> rows by hand.</p>
 <h4 id="f6-settings-used-in-this-runbook-bulkregini">F6. Settings used in this runbook (<code>bulkreg.ini</code>)</h4>
 <div class="tw"><table>
 <thead>
@@ -1474,7 +1608,7 @@ footer{color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);padd
 </tr>
 </tbody>
 </table></div>
-<p>Manual paste in Designer still works as a fallback (not needed for a first install): paste the changed <code>.lss</code> files (libraries first: <code>BulkRegCommon</code>, <code>BulkRegAgents</code>, <code>BulkRegRecover</code>, <code>BulkRegDelete</code>, <code>BulkRegDeprov</code>, then the agents), Tools &gt; Recompile All LotusScript, sign, then <code>bulkreg.cmd IniUpgrade -Yes</code>.</p>
+<p>Manual paste in Designer still works as a fallback (not needed for a first install): paste the changed <code>.lss</code> files (libraries first: <code>BulkRegCommon</code>, <code>BulkRegAgents</code>, <code>BulkRegRecover</code>, <code>BulkRegDelete</code>, <code>BulkRegDeprov</code>, <code>BulkRegIdInv</code>, then the agents), Tools &gt; Recompile All LotusScript, sign, then <code>bulkreg.cmd IniUpgrade -Yes</code>.</p>
 <hr />
 <h3 id="quick-fixes">Quick fixes</h3>
 <div class="tw"><table>
